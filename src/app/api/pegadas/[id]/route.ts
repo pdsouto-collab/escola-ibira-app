@@ -15,6 +15,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         const data = await req.json();
 
         const updateData: any = { ...data };
+        if (updateData.category !== "pegada" && updateData.category !== "vivencia") {
+            delete updateData.category;
+        }
         if (data.mediaUrls !== undefined) {
             updateData.mediaUrls = Array.isArray(data.mediaUrls) ? data.mediaUrls : [];
             updateData.mediaUrl = updateData.mediaUrls.length > 0 ? updateData.mediaUrls[0] : null;

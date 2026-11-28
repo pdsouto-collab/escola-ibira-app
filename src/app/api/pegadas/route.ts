@@ -149,11 +149,19 @@ export async function POST(req: Request) {
             ? data.classIds
             : (data.classId ? [data.classId] : ["all"]);
 
+        const postCategory =
+            data.category === "vivencia" || data.category === "pegada"
+                ? data.category
+                : Array.isArray(data.studentIds) && data.studentIds.length > 0
+                    ? "vivencia"
+                    : "pegada";
+
         const post = await prisma.pegadaPost.create({
             data: {
                 authorId: data.authorId || session.user.id,
                 authorName: data.authorName || session.user.name || "Educador",
                 type: data.type || "photo",
+                category: postCategory,
                 title: data.title || "",
                 content: data.content || "",
                 mediaUrl: mediaList[0] || null,

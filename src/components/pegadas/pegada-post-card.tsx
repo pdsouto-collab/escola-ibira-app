@@ -11,14 +11,14 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { TreeDeciduous, MessageSquare, Mic, Send, MoreVertical, Play, Pencil, Trash, X, Save, ChevronLeft, ChevronRight, Loader2, Maximize2, Crop, School } from "lucide-react";
+import { TreeDeciduous, MessageSquare, Mic, Send, MoreVertical, Play, Pencil, Trash, X, Save, ChevronLeft, ChevronRight, Loader2, Maximize2, Crop, School, Footprints, Sparkles } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useSession } from "next-auth/react";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
-import { processImageFiles } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, processImageFiles } from "@/lib/image-compressor";
 import { toast } from "sonner";
 
 
@@ -201,6 +201,10 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
         }
     };
 
+    const isVivencia = post.category
+        ? post.category === "vivencia"
+        : Array.isArray(post.studentIds) && post.studentIds.length > 0;
+
     return (
         <Card className="overflow-hidden border-slate-200 hover:shadow-md transition-shadow">
             <CardHeader className="p-4 flex flex-row items-center gap-3">
@@ -208,12 +212,22 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                     <AvatarImage src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${post.authorName || 'user'}`} />
                     <AvatarFallback>{(post.authorName || "US").substring(0, 2).toUpperCase()}</AvatarFallback>
                 </Avatar>
-                <div className="flex-1">
-                    <h4 className="text-sm font-bold text-slate-900">{post.authorName || "Usuário"}</h4>
+                <div className="flex-1 min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900 truncate">{post.authorName || "Usuário"}</h4>
                     <p className="text-[10px] text-slate-500">
                         {formatDistanceToNow(new Date(post.createdAt), { addSuffix: true, locale: ptBR })}
                     </p>
                 </div>
+                <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border shrink-0 ${
+                        isVivencia
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-indigo-50 text-indigo-700 border-indigo-200"
+                    }`}
+                >
+                    {isVivencia ? <Sparkles className="h-3 w-3" /> : <Footprints className="h-3 w-3" />}
+                    {isVivencia ? "Vivência" : "Pegada"}
+                </span>
                 {canManage && !isEditing && (
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -237,7 +251,9 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                 {isEditing ? (
                     <div className="p-4 space-y-4 bg-slate-50/50 border-y border-slate-100">
                         <div className="space-y-1.5">
-                            <label className="text-xs font-semibold text-slate-600 uppercase">Título da Pegada</label>
+                            <label className="text-xs font-semibold text-slate-600 uppercase">
+                                {isVivencia ? "Título da Vivência" : "Título da Pegada"}
+                            </label>
                             <Input
                                 value={editTitle}
                                 onChange={(e) => setEditTitle(e.target.value)}
@@ -279,7 +295,7 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                                 <input
                                     type="file"
                                     multiple
-                                    accept="image/*,.heic,.heif"
+                                    accept={ACCEPTED_IMAGE_TYPES}
                                     ref={editFileInputRef}
                                     onChange={handleEditFileChange}
                                     className="hidden"

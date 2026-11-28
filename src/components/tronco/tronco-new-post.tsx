@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
-import { processImageFiles } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, processImageFiles } from "@/lib/image-compressor";
 
 
 export function TroncoNewPost({ selectedClassId, classes = [] }: { selectedClassId: string; classes?: SchoolClass[] }) {
@@ -428,7 +428,7 @@ export function TroncoNewPost({ selectedClassId, classes = [] }: { selectedClass
                 <div className="flex items-center gap-2">
                     <input
                         type="file"
-                        accept="image/*,.heic,.heif"
+                        accept={ACCEPTED_IMAGE_TYPES}
                         multiple
                         className="hidden"
                         ref={fileInputRef}

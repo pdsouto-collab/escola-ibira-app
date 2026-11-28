@@ -28,7 +28,7 @@ import { getStudents } from "@/services/student.service";
 import { SchoolClass } from "@/types/school-class";
 import { Student } from "@/types/student";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
-import { processImageFiles } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, processImageFiles } from "@/lib/image-compressor";
 
 interface PegadaNewPostProps {
     onSuccess?: () => void;
@@ -76,6 +76,7 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                 authorId: currentUser.id,
                 authorName: currentUser.name,
                 type,
+                category: "pegada" as const,
                 title: title.trim(),
                 content: content.trim(),
                 mediaUrl: type === "video" && mediaUrls.length > 0 ? mediaUrls[0] : undefined,
@@ -308,7 +309,7 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                                     multiple
                                     ref={fileInputRef}
                                     className="hidden"
-                                    accept="image/*,.heic,.heif"
+                                    accept={ACCEPTED_IMAGE_TYPES}
                                     onChange={(e) => handleFileChange(e, 'photo')}
                                 />
                                 <input

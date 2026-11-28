@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { useSession } from "next-auth/react";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
 import { combinePortfolioDescription } from "@/lib/portfolio-utils";
-import { processImageFiles } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, processImageFiles } from "@/lib/image-compressor";
 
 
 interface BulkPortfolioDialogProps {
@@ -250,6 +250,7 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                 authorId: currentUser?.id,
                 authorName: currentUser?.name,
                 type: "photo",
+                category: "vivencia",
                 title: title.trim(),
                 content: baseNarrative.trim() || "Nova vivência registrada para a turma.",
                 mediaUrls: images,
@@ -453,7 +454,7 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                                             <Badge variant="secondary" className="text-[10px] font-bold">{images.length}/5 fotos</Badge>
                                         </div>
                                     </div>
-                                    <input type="file" multiple ref={fileInputRef} className="hidden" accept="image/*,.heic,.heif" onChange={handleImageChange} />
+                                    <input type="file" multiple ref={fileInputRef} className="hidden" accept={ACCEPTED_IMAGE_TYPES} onChange={handleImageChange} />
 
                                     <div className="w-full overflow-x-auto overflow-y-hidden pb-3 pt-1 flex items-center gap-3 border border-slate-200/80 rounded-2xl bg-slate-50/70 p-2 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100 min-h-[140px]">
                                         {images.map((img, idx) => (

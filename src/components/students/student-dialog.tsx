@@ -35,6 +35,7 @@ import { Switch } from "@/components/ui/switch";
 import { Upload, AlertCircle, Check, FileText, Users } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatPhone } from "@/lib/utils";
+import { ACCEPTED_IMAGE_TYPES, compressImage } from "@/lib/image-compressor";
 
 interface StudentDialogProps {
     open: boolean;
@@ -392,16 +393,19 @@ export function StudentDialog({ open, onOpenChange, student, classes, onSave }: 
                                             <Input
                                                 id="photo-upload"
                                                 type="file"
-                                                accept="image/*"
+                                                accept={ACCEPTED_IMAGE_TYPES}
                                                 className="hidden"
-                                                onChange={(e) => {
+                                                onChange={async (e) => {
                                                     const file = e.target.files?.[0];
-                                                    if (file) {
-                                                        const reader = new FileReader();
-                                                        reader.onloadend = () => {
-                                                            setFormData({ ...formData, photo: reader.result as string });
-                                                        };
-                                                        reader.readAsDataURL(file);
+                                                    if (!file) return;
+                                                    try {
+                                                        const compressed = await compressImage(file, 512, 0.85);
+                                                        setFormData(prev => ({ ...prev, photo: compressed }));
+                                                    } catch (err) {
+                                                        console.error("Erro ao processar foto do aluno:", err);
+                                                        toast.error("Não foi possível carregar esta foto. Tente outro formato ou imagem.");
+                                                    } finally {
+                                                        e.target.value = "";
                                                     }
                                                 }}
                                             />

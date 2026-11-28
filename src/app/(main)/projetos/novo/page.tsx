@@ -36,7 +36,7 @@ import { ProjectType } from "@/types/project-type";
 import { getProjectTypes } from "@/services/project-type.service";
 import { getKnowledgeTrees } from "@/services/knowledge.service";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
-import { compressImage } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, compressImage, processImageFiles } from "@/lib/image-compressor";
 
 function NewProjectWizardContent() {
     const router = useRouter();
@@ -383,13 +383,16 @@ function NewProjectWizardContent() {
         const filesToProcess = files.slice(0, remainingSlots);
 
         try {
-            const compressedList = await Promise.all(
-                filesToProcess.map(file => compressImage(file, 1200, 0.82))
-            );
-            setFormData(prev => ({
-                ...prev,
-                photos: [...(prev.photos || []), ...compressedList].slice(0, 5)
-            }));
+            const { valid, failedFiles } = await processImageFiles(filesToProcess, 1200, 0.82);
+            if (valid.length > 0) {
+                setFormData(prev => ({
+                    ...prev,
+                    photos: [...(prev.photos || []), ...valid].slice(0, 5)
+                }));
+            }
+            if (failedFiles.length > 0) {
+                toast.error(`Não foi possível processar: ${failedFiles.join(", ")}`);
+            }
         } catch (err) {
             console.error("Erro ao comprimir fotos complementares:", err);
             toast.error("Erro ao carregar fotos complementares.");
@@ -583,7 +586,7 @@ function NewProjectWizardContent() {
                                                     <Input
                                                         id="image-upload"
                                                         type="file"
-                                                        accept="image/*"
+                                                        accept={ACCEPTED_IMAGE_TYPES}
                                                         className="hidden"
                                                         onChange={handleLocalImageUpload}
                                                     />
@@ -598,7 +601,7 @@ function NewProjectWizardContent() {
                                                                 <ImagePlus className="w-4 h-4" />
                                                                 <span>Selecionar Imagem do Computador</span>
                                                             </div>
-                                                            <span className="text-[10px] text-slate-400 font-normal">JPG, PNG ou GIF (máx. 5MB)</span>
+                                                            <span className="text-[10px] text-slate-400 font-normal">JPG, PNG, WEBP, GIF, AVIF ou HEIC (iPhone)</span>
                                                         </div>
                                                     </Button>
                                                 </div>
@@ -651,7 +654,7 @@ function NewProjectWizardContent() {
                                         id="complementary-photos-upload"
                                         type="file"
                                         multiple
-                                        accept="image/*"
+                                        accept={ACCEPTED_IMAGE_TYPES}
                                         className="hidden"
                                         onChange={handleComplementaryPhotosUpload}
                                     />

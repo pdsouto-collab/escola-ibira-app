@@ -57,6 +57,7 @@ const processProfileAvatar = (dataUrl: string, size = 512): Promise<string> => {
 };
 
 import { formatPhone } from "@/lib/utils";
+import { ACCEPTED_IMAGE_TYPES, compressImage } from "@/lib/image-compressor";
 
 export function UserProfileMenu() {
     const { data: session, update } = useSession();
@@ -158,18 +159,18 @@ export function UserProfileMenu() {
 
     const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = async (ev) => {
-                const raw = ev.target?.result as string;
-                if (raw) {
-                    const processed = await processProfileAvatar(raw, 512);
-                    setFormData(prev => ({ ...prev, avatar: processed }));
-                }
-            };
-            reader.readAsDataURL(file);
+        if (!file) return;
+        try {
+            const normalized = await compressImage(file, 1024, 0.90);
+            const processed = await processProfileAvatar(normalized, 512);
+            setFormData(prev => ({ ...prev, avatar: processed }));
+        } catch (err) {
+            console.error("Erro ao processar foto de perfil:", err);
+            toast.error("Não foi possível carregar esta foto. Tente outro formato ou imagem.");
+        } finally {
+            e.target.value = "";
         }
     };
 
@@ -247,7 +248,7 @@ export function UserProfileMenu() {
                         <input 
                             ref={fileInputRef}
                             type="file" 
-                            accept="image/*" 
+                            accept={ACCEPTED_IMAGE_TYPES} 
                             className="hidden"
                             onChange={handleFileChange} 
                         />

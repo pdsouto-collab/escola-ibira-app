@@ -3,19 +3,18 @@
  * Keeps payloads lightweight and guarantees browser-renderable JPEG data URLs.
  */
 
-function readBlobAsDataUrl(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-            if (typeof reader.result === "string" && reader.result.length > 0) {
-                resolve(reader.result);
-            } else {
-                reject(new Error("Falha ao ler arquivo de imagem."));
-            }
-        };
-        reader.onerror = () => reject(new Error("Falha ao ler arquivo de imagem."));
-        reader.readAsDataURL(blob);
-    });
+export const ACCEPTED_IMAGE_TYPES =
+    "image/*,.jpg,.jpeg,.jpe,.jfif,.png,.webp,.gif,.avif,.bmp,.svg,.heic,.heif,.hif";
+
+const IMAGE_EXTENSION_RE =
+    /\.(jpg|jpeg|jpe|jfif|png|webp|gif|avif|bmp|ico|svg|heic|heif|hif)$/i;
+
+export function isImageFile(file: File): boolean {
+    const type = (file.type || "").toLowerCase();
+    if (type.startsWith("image/")) {
+        return true;
+    }
+    return IMAGE_EXTENSION_RE.test(file.name || "");
 }
 
 function hasHeicExtensionOrMime(source: Blob): boolean {
@@ -25,7 +24,18 @@ function hasHeicExtensionOrMime(source: Blob): boolean {
     }
     if (source instanceof File) {
         const name = source.name.toLowerCase();
-        return name.endsWith(".heic") || name.endsWith(".heif");
+        return name.endsWith(".heic") || name.endsWith(".heif") || name.endsWith(".hif");
+    }
+    return false;
+}
+
+function isSvgSource(source: Blob): boolean {
+    const type = (source.type || "").toLowerCase();
+    if (type === "image/svg+xml") {
+        return true;
+    }
+    if (source instanceof File) {
+        return source.name.toLowerCase().endsWith(".svg");
     }
     return false;
 }
@@ -50,13 +60,15 @@ async function convertHeicIfNeeded(source: File | Blob): Promise<Blob> {
     });
 }
 
-function compressDataUrlToJpeg(
-    dataUrl: string,
+function compressImageSourceToJpeg(
+    src: string,
     maxDimension: number,
-    quality: number
+    quality: number,
+    onCleanup?: () => void
 ): Promise<string> {
     return new Promise((resolve, reject) => {
-        if (!dataUrl || !dataUrl.startsWith("data:image/")) {
+        if (!src) {
+            onCleanup?.();
             reject(
                 new Error(
                     "Não foi possível processar esta imagem. Formato não suportado ou arquivo corrompido."
@@ -67,52 +79,57 @@ function compressDataUrlToJpeg(
 
         const img = new window.Image();
         img.onload = () => {
-            let { width, height } = img;
-            if (!width || !height) {
-                reject(new Error("Imagem com dimensões inválidas."));
-                return;
-            }
-
-            if (width > maxDimension || height > maxDimension) {
-                if (width > height) {
-                    height = Math.round((height * maxDimension) / width);
-                    width = maxDimension;
-                } else {
-                    width = Math.round((width * maxDimension) / height);
-                    height = maxDimension;
+            try {
+                let { width, height } = img;
+                if (!width || !height) {
+                    reject(new Error("Imagem com dimensões inválidas."));
+                    return;
                 }
-            }
 
-            const canvas = document.createElement("canvas");
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext("2d");
-            if (!ctx) {
-                reject(new Error("Não foi possível inicializar o canvas para processar a imagem."));
-                return;
-            }
+                if (width > maxDimension || height > maxDimension) {
+                    if (width > height) {
+                        height = Math.round((height * maxDimension) / width);
+                        width = maxDimension;
+                    } else {
+                        width = Math.round((width * maxDimension) / height);
+                        height = maxDimension;
+                    }
+                }
 
-            ctx.fillStyle = "#ffffff";
-            ctx.fillRect(0, 0, width, height);
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = "high";
-            ctx.drawImage(img, 0, 0, width, height);
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                    reject(new Error("Não foi possível inicializar o canvas para processar a imagem."));
+                    return;
+                }
 
-            const output = canvas.toDataURL("image/jpeg", quality);
-            if (!output || !output.startsWith("data:image/jpeg")) {
-                reject(new Error("Não foi possível converter a imagem para JPEG."));
-                return;
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, width, height);
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "high";
+                ctx.drawImage(img, 0, 0, width, height);
+
+                const output = canvas.toDataURL("image/jpeg", quality);
+                if (!output || !output.startsWith("data:image/jpeg")) {
+                    reject(new Error("Não foi possível converter a imagem para JPEG."));
+                    return;
+                }
+                resolve(output);
+            } finally {
+                onCleanup?.();
             }
-            resolve(output);
         };
         img.onerror = () => {
+            onCleanup?.();
             reject(
                 new Error(
                     "Não foi possível processar esta imagem. Formato não suportado ou arquivo corrompido."
                 )
             );
         };
-        img.src = dataUrl;
+        img.src = src;
     });
 }
 
@@ -122,12 +139,24 @@ export async function compressImage(
     quality: number = 0.78
 ): Promise<string> {
     if (typeof source === "string") {
-        return compressDataUrlToJpeg(source, maxDimension, quality);
+        if (!source.startsWith("data:image/")) {
+            throw new Error(
+                "Não foi possível processar esta imagem. Formato não suportado ou arquivo corrompido."
+            );
+        }
+        return compressImageSourceToJpeg(source, maxDimension, quality);
     }
 
     const normalizedBlob = await convertHeicIfNeeded(source);
-    const dataUrl = await readBlobAsDataUrl(normalizedBlob);
-    return compressDataUrlToJpeg(dataUrl, maxDimension, quality);
+    const blobToDecode =
+        isSvgSource(normalizedBlob) && (normalizedBlob.type || "").toLowerCase() !== "image/svg+xml"
+            ? new Blob([normalizedBlob], { type: "image/svg+xml" })
+            : normalizedBlob;
+
+    const objectUrl = URL.createObjectURL(blobToDecode);
+    return compressImageSourceToJpeg(objectUrl, maxDimension, quality, () =>
+        URL.revokeObjectURL(objectUrl)
+    );
 }
 
 /**

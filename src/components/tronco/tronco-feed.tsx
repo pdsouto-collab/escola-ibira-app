@@ -18,7 +18,7 @@ import { ptBR } from "date-fns/locale";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
-import { processImageFiles } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, processImageFiles } from "@/lib/image-compressor";
 
 
 type LoadedPost = ClassBoardPost & { interactions: PostInteraction[] };
@@ -707,7 +707,7 @@ export function TroncoFeed({ classId, categoryFilter, classes = [] }: { classId?
                                 </div>
                                 <input
                                     type="file"
-                                    accept="image/*,.heic,.heif"
+                                    accept={ACCEPTED_IMAGE_TYPES}
                                     multiple
                                     className="hidden"
                                     ref={editFileInputRef}

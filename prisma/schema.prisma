@@ -192,6 +192,7 @@ model PegadaPost {
   authorId     String
   authorName   String
   type         String
+  category     String              @default("pegada")
   title        String
   content      String
   mediaUrl     String?

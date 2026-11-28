@@ -29,7 +29,7 @@ import {
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
-import { compressImage } from "@/lib/image-compressor";
+import { ACCEPTED_IMAGE_TYPES, compressImage } from "@/lib/image-compressor";
 
 export default function MuralPage() {
     const { data: session } = useSession();
@@ -408,7 +408,7 @@ export default function MuralPage() {
                                 />
                                 <input
                                     type="file"
-                                    accept="image/*,.heic,.heif"
+                                    accept={ACCEPTED_IMAGE_TYPES}
                                     ref={fileInputRef}
                                     onChange={async (e) => {
                                         const file = e.target.files?.[0];

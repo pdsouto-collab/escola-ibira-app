@@ -24,6 +24,7 @@ import { Project } from "@/types/project";
 import { Student } from "@/types/student";
 import { getSchedules } from "@/services/schedule.service";
 import { ScheduleItem } from "@/types/schedule";
+import { ACCEPTED_IMAGE_TYPES, compressImage, isImageFile } from "@/lib/image-compressor";
 
 interface AssessmentDrawerProps {
     open: boolean;
@@ -112,71 +113,59 @@ export function AssessmentDrawer({
         const toastId = toast.loading("Processando arquivos...");
 
         try {
-            for (const file of files) {
-                if (file.type.startsWith("image/")) {
-                    await new Promise((resolve) => {
-                        const img = new Image();
-                        const objUrl = URL.createObjectURL(file);
-                        
-                        img.onload = () => {
-                            URL.revokeObjectURL(objUrl);
-                            const canvas = document.createElement("canvas");
-                            const MAX_WIDTH = 1200;
-                            const MAX_HEIGHT = 1200;
-                            let width = img.width;
-                            let height = img.height;
+            const failedFiles: string[] = [];
 
-                            if (width > height) {
-                                if (width > MAX_WIDTH) {
-                                    height *= MAX_WIDTH / width;
-                                    width = MAX_WIDTH;
-                                }
-                            } else {
-                                if (height > MAX_HEIGHT) {
-                                    width *= MAX_HEIGHT / height;
-                                    height = MAX_HEIGHT;
-                                }
-                            }
-                            canvas.width = width;
-                            canvas.height = height;
-                            
-                            const ctx = canvas.getContext("2d");
-                            ctx?.drawImage(img, 0, 0, width, height);
-                            
-                            const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.6);
-                            
-                            const att: AssessmentAttachment = {
-                                id: crypto.randomUUID(),
-                                type: "photo",
-                                url: compressedDataUrl,
-                                name: file.name,
-                                capturedAt: new Date().toISOString(),
-                            };
-                            setAttachments(prev => [...prev, att]);
-                            resolve(true);
+            for (const file of files) {
+                if (isImageFile(file)) {
+                    try {
+                        const compressedDataUrl = await compressImage(file, 1200, 0.72);
+                        const att: AssessmentAttachment = {
+                            id: crypto.randomUUID(),
+                            type: "photo",
+                            url: compressedDataUrl,
+                            name: file.name,
+                            capturedAt: new Date().toISOString(),
                         };
-                        img.src = objUrl;
-                    });
+                        setAttachments(prev => [...prev, att]);
+                    } catch (err) {
+                        console.error(`Erro ao processar imagem ${file.name}:`, err);
+                        failedFiles.push(file.name);
+                    }
                 } else {
-                    await new Promise((resolve) => {
-                        const reader = new FileReader();
-                        reader.onload = ev => {
-                            const url = ev.target?.result as string;
-                            const att: AssessmentAttachment = {
-                                id: crypto.randomUUID(),
-                                type: "document",
-                                url,
-                                name: file.name,
-                                capturedAt: new Date().toISOString(),
+                    try {
+                        const url = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = ev => {
+                                const res = ev.target?.result;
+                                if (typeof res === "string" && res.length > 0) {
+                                    resolve(res);
+                                } else {
+                                    reject(new Error("Arquivo vazio"));
+                                }
                             };
-                            setAttachments(prev => [...prev, att]);
-                            resolve(true);
+                            reader.onerror = () => reject(new Error("Erro ao ler documento"));
+                            reader.readAsDataURL(file);
+                        });
+                        const att: AssessmentAttachment = {
+                            id: crypto.randomUUID(),
+                            type: "document",
+                            url,
+                            name: file.name,
+                            capturedAt: new Date().toISOString(),
                         };
-                        reader.readAsDataURL(file);
-                    });
+                        setAttachments(prev => [...prev, att]);
+                    } catch (err) {
+                        console.error(`Erro ao ler arquivo ${file.name}:`, err);
+                        failedFiles.push(file.name);
+                    }
                 }
             }
-            toast.success("Arquivos anexados", { id: toastId });
+
+            if (failedFiles.length > 0) {
+                toast.error(`Não foi possível anexar: ${failedFiles.join(", ")}`, { id: toastId });
+            } else {
+                toast.success("Arquivos anexados", { id: toastId });
+            }
         } catch (error) {
             toast.error("Erro ao ler arquivos", { id: toastId });
         }
@@ -623,7 +612,7 @@ export function AssessmentDrawer({
                         <input
                             ref={fileInputRef}
                             type="file"
-                            accept="image/*,.pdf"
+                            accept={`${ACCEPTED_IMAGE_TYPES},.pdf`}
                             multiple
                             className="hidden"
                             onChange={handleFileChange}

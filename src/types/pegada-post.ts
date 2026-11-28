@@ -5,6 +5,7 @@ export interface PegadaPost {
     authorId: string;
     authorName: string;
     type: 'photo' | 'video' | 'note';
+    category?: 'pegada' | 'vivencia';
     title: string;
     content: string;
     mediaUrl?: string;
