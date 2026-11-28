@@ -105,8 +105,8 @@ export function AssessmentDrawer({
 
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
-        if (attachments.length + files.length > 3) {
-            toast.error("Máximo de 3 arquivos por avaliação.");
+        if (attachments.length + files.length > 13) {
+            toast.error("Máximo de 13 arquivos por avaliação.");
             return;
         }
 
@@ -583,7 +583,7 @@ export function AssessmentDrawer({
                     <div className="space-y-3">
                         <div className="flex items-center justify-between">
                             <Label className="text-sm font-semibold text-slate-700">Evidências</Label>
-                            <span className="text-xs text-slate-400">{attachments.length}/3 arquivos</span>
+                            <span className="text-xs text-slate-400">{attachments.length}/13 arquivos</span>
                         </div>
                         {attachments.length > 0 && (
                             <div className="grid grid-cols-3 gap-2">
@@ -617,7 +617,7 @@ export function AssessmentDrawer({
                             className="hidden"
                             onChange={handleFileChange}
                         />
-                        {attachments.length < 3 && (
+                        {attachments.length < 13 && (
                             <button
                                 type="button"
                                 onClick={() => fileInputRef.current?.click()}

@@ -43,6 +43,97 @@ import {
     X,
 } from "lucide-react";
 
+const MAX_COMMON_ATTACHMENTS = 10;
+const MAX_ITEM_ATTACHMENTS = 3;
+const SPECIFIC_NOTE_MARKER = "\n\nObservação específica:\n";
+
+function combineBatchObservation(common: string, specific: string): string {
+    const c = (common || "").trim();
+    const s = (specific || "").trim();
+    if (c && s) {
+        if (s === c || s.startsWith(c)) {
+            return s;
+        }
+        return `${c}${SPECIFIC_NOTE_MARKER}${s}`;
+    }
+    return c || s;
+}
+
+async function processAttachmentFiles(
+    files: File[],
+    currentCount: number,
+    maxLimit: number,
+    limitLabel: string
+): Promise<AssessmentAttachment[]> {
+    if (files.length === 0) return [];
+    if (currentCount >= maxLimit) {
+        toast.error(`Limite máximo de ${maxLimit} ${limitLabel} já atingido.`);
+        return [];
+    }
+
+    const available = maxLimit - currentCount;
+    const filesToProcess = files.slice(0, available);
+    if (files.length > available) {
+        toast.warning(`Somente ${available} anexo(s) restante(s) foram adicionados (máx. ${maxLimit}).`);
+    }
+
+    const toastId = toast.loading("Processando evidências...");
+    const added: AssessmentAttachment[] = [];
+    const failed: string[] = [];
+
+    try {
+        for (const file of filesToProcess) {
+            if (isImageFile(file)) {
+                try {
+                    const url = await compressImage(file, 900, 0.68);
+                    added.push({
+                        id: crypto.randomUUID(),
+                        type: "photo",
+                        url,
+                        name: file.name,
+                        capturedAt: new Date().toISOString(),
+                    });
+                } catch {
+                    failed.push(file.name);
+                }
+            } else {
+                try {
+                    const url = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () =>
+                            typeof reader.result === "string"
+                                ? resolve(reader.result)
+                                : reject(new Error("Arquivo vazio"));
+                        reader.onerror = () => reject(new Error("Erro ao ler arquivo"));
+                        reader.readAsDataURL(file);
+                    });
+                    added.push({
+                        id: crypto.randomUUID(),
+                        type: "document",
+                        url,
+                        name: file.name,
+                        capturedAt: new Date().toISOString(),
+                    });
+                } catch {
+                    failed.push(file.name);
+                }
+            }
+        }
+
+        if (failed.length > 0) {
+            toast.error(`Não foi possível anexar: ${failed.join(", ")}`, { id: toastId });
+        } else if (added.length > 0) {
+            toast.success(`${added.length} evidência(s) adicionada(s).`, { id: toastId });
+        } else {
+            toast.dismiss(toastId);
+        }
+    } catch {
+        toast.error("Erro ao processar evidências.", { id: toastId });
+    }
+
+    return added;
+}
+
 interface BatchAssessmentDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -77,6 +168,7 @@ interface DraftItemState {
     selected: boolean;
     rating?: 1 | 2 | 3 | 4 | 5;
     observation: string;
+    attachments: AssessmentAttachment[];
     assessmentId?: string;
 }
 
@@ -138,11 +230,7 @@ function flattenMicroNodes(
     };
 
     for (const root of tree) {
-        if (root.level === "micro") {
-            walk(root, root.id, root.name);
-        } else {
-            walk(root, root.id, root.name);
-        }
+        walk(root, root.id, root.name);
     }
     return list;
 }
@@ -178,6 +266,8 @@ export function BatchAssessmentDialog({
     const [isSaving, setIsSaving] = useState(false);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const itemFileInputRef = useRef<HTMLInputElement>(null);
+    const activeItemUploadIdRef = useRef<string | null>(null);
 
     const { byId, byCode } = useMemo(() => {
         const mId = new Map<string, LibraryItem>();
@@ -239,7 +329,6 @@ export function BatchAssessmentDialog({
         return map;
     }, [student, existingAssessments, allMicroNodes, projectFilter]);
 
-    // Reset state when opening
     useEffect(() => {
         if (!open) return;
         setActiveTab(initialTab);
@@ -307,6 +396,7 @@ export function BatchAssessmentDialog({
                         current?.observation !== undefined
                             ? current.observation
                             : existing?.observations || "",
+                    attachments: current?.attachments || [],
                     assessmentId: current?.assessmentId ?? existing?.id,
                 },
             };
@@ -326,6 +416,7 @@ export function BatchAssessmentDialog({
                         current?.observation !== undefined
                             ? current.observation
                             : existing?.observations || "",
+                    attachments: current?.attachments || [],
                     assessmentId: current?.assessmentId ?? existing?.id,
                 },
             };
@@ -342,7 +433,22 @@ export function BatchAssessmentDialog({
                     selected: true,
                     rating: current?.rating ?? (existing?.rating as 1 | 2 | 3 | 4 | 5 | undefined),
                     observation: obs,
+                    attachments: current?.attachments || [],
                     assessmentId: current?.assessmentId ?? existing?.id,
+                },
+            };
+        });
+    };
+
+    const removeItemAttachment = (nodeId: string, attId: string) => {
+        setDrafts((prev) => {
+            const current = prev[nodeId];
+            if (!current) return prev;
+            return {
+                ...prev,
+                [nodeId]: {
+                    ...current,
+                    attachments: current.attachments.filter((a) => a.id !== attId),
                 },
             };
         });
@@ -364,6 +470,7 @@ export function BatchAssessmentDialog({
                         current?.observation !== undefined
                             ? current.observation
                             : existing?.observations || "",
+                    attachments: current?.attachments || [],
                     assessmentId: current?.assessmentId ?? existing?.id,
                 };
             }
@@ -402,72 +509,61 @@ export function BatchAssessmentDialog({
 
     const readyEntries = useMemo(() => {
         return selectedEntries.filter(([, state]) => {
-            const finalObs = (state.observation.trim() || commonObservation.trim());
-            return state.rating !== undefined || finalObs.length > 0;
+            const combinedObs = combineBatchObservation(commonObservation, state.observation);
+            return state.rating !== undefined || combinedObs.length > 0;
         });
     }, [selectedEntries, commonObservation]);
 
-    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleCommonFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
-        if (files.length === 0) return;
-        if (attachments.length + files.length > 3) {
-            toast.error("Máximo de 3 evidências no lote.");
-            e.target.value = "";
-            return;
+        e.target.value = "";
+        const added = await processAttachmentFiles(
+            files,
+            attachments.length,
+            MAX_COMMON_ATTACHMENTS,
+            "evidências comuns"
+        );
+        if (added.length > 0) {
+            setAttachments((prev) => [...prev, ...added].slice(0, MAX_COMMON_ATTACHMENTS));
         }
-        const toastId = toast.loading("Processando anexos...");
-        try {
-            const failed: string[] = [];
-            for (const file of files) {
-                if (isImageFile(file)) {
-                    try {
-                        const url = await compressImage(file, 1200, 0.72);
-                        setAttachments((prev) => [
-                            ...prev,
-                            {
-                                id: crypto.randomUUID(),
-                                type: "photo",
-                                url,
-                                name: file.name,
-                                capturedAt: new Date().toISOString(),
-                            },
-                        ]);
-                    } catch {
-                        failed.push(file.name);
-                    }
-                } else {
-                    try {
-                        const url = await new Promise<string>((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onload = () =>
-                                typeof reader.result === "string"
-                                    ? resolve(reader.result)
-                                    : reject(new Error("Arquivo vazio"));
-                            reader.onerror = () => reject(new Error("Erro ao ler arquivo"));
-                            reader.readAsDataURL(file);
-                        });
-                        setAttachments((prev) => [
-                            ...prev,
-                            {
-                                id: crypto.randomUUID(),
-                                type: "document",
-                                url,
-                                name: file.name,
-                                capturedAt: new Date().toISOString(),
-                            },
-                        ]);
-                    } catch {
-                        failed.push(file.name);
-                    }
-                }
-            }
-            if (failed.length > 0) {
-                toast.error(`Não foi possível anexar: ${failed.join(", ")}`, { id: toastId });
-            } else {
-                toast.success("Evidências anexadas ao lote.", { id: toastId });
-            }
-        } finally {
-            e.target.value = "";
+    };
+
+    const handleItemFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const nodeId = activeItemUploadIdRef.current;
+        const files = Array.from(e.target.files || []);
+        e.target.value = "";
+        if (!nodeId || files.length === 0) return;
+
+        const existingNode = allMicroNodes.find((m) => m.node.id === nodeId);
+        const existingAssessment = existingNode ? getExistingForNode(nodeId) : undefined;
+        const currentCount = drafts[nodeId]?.attachments?.length ?? 0;
+
+        const added = await processAttachmentFiles(
+            files,
+            currentCount,
+            MAX_ITEM_ATTACHMENTS,
+            "evidências específicas neste item"
+        );
+        if (added.length > 0) {
+            setDrafts((prev) => {
+                const cur = prev[nodeId];
+                const nextAttachments = [...(cur?.attachments || []), ...added].slice(0, MAX_ITEM_ATTACHMENTS);
+                return {
+                    ...prev,
+                    [nodeId]: {
+                        selected: true,
+                        rating:
+                            cur?.rating ??
+                            (existingAssessment?.rating as 1 | 2 | 3 | 4 | 5 | undefined),
+                        observation:
+                            cur?.observation !== undefined
+                                ? cur.observation
+                                : existingAssessment?.observations || "",
+                        attachments: nextAttachments,
+                        assessmentId: cur?.assessmentId ?? existingAssessment?.id,
+                    },
+                };
+            });
         }
     };
 
@@ -501,7 +597,8 @@ export function BatchAssessmentDialog({
                     studentId: student.id,
                     scope: "student" as const,
                     rating: state.rating,
-                    observations: state.observation.trim() || commonObservation.trim() || "",
+                    observations: combineBatchObservation(commonObservation, state.observation),
+                    attachments: state.attachments.length > 0 ? state.attachments : undefined,
                 })),
             });
 
@@ -526,6 +623,16 @@ export function BatchAssessmentDialog({
     return (
         <Dialog open={open} onOpenChange={(v) => !isSaving && onOpenChange(v)}>
             <DialogContent className="max-w-4xl w-[95vw] h-[90vh] flex flex-col p-0 overflow-hidden gap-0">
+                {/* Hidden input shared for per-item specific attachments */}
+                <input
+                    ref={itemFileInputRef}
+                    type="file"
+                    accept={`${ACCEPTED_IMAGE_TYPES},.pdf`}
+                    multiple
+                    className="hidden"
+                    onChange={handleItemFileChange}
+                />
+
                 {/* Header */}
                 <DialogHeader className="px-6 py-4 border-b bg-gradient-to-r from-emerald-50 to-teal-50 shrink-0">
                     <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
@@ -704,52 +811,65 @@ export function BatchAssessmentDialog({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-slate-200/70">
-                        <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-start gap-4 pt-1.5 border-t border-slate-200/70">
+                        <div className="flex items-center gap-2 pt-1">
                             <span className="text-[11px] font-bold uppercase text-slate-500">
                                 Aplicar nível às selecionadas:
                             </span>
                             <TreeRatingPicker value={bulkRating} onChange={handleBulkRatingChange} size="sm" />
                         </div>
 
-                        <div className="flex-1 min-w-[220px] flex items-center gap-2">
-                            <Input
-                                value={commonObservation}
-                                onChange={(e) => setCommonObservation(e.target.value)}
-                                placeholder="Observação em comum (aplicada onde não houver nota individual)..."
-                                className="h-8 text-xs bg-white"
-                            />
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                accept={`${ACCEPTED_IMAGE_TYPES},.pdf`}
-                                multiple
-                                className="hidden"
-                                onChange={handleFileChange}
-                            />
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="h-8 text-xs gap-1 bg-white shrink-0"
-                                onClick={() => fileInputRef.current?.click()}
-                                disabled={attachments.length >= 3}
-                            >
-                                <Camera className="w-3.5 h-3.5 text-slate-500" />
-                                Anexar ({attachments.length}/3)
-                            </Button>
+                        <div className="flex-1 min-w-[260px] space-y-1">
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={commonObservation}
+                                    onChange={(e) => setCommonObservation(e.target.value)}
+                                    placeholder="Observação em comum (será somada ao texto específico de cada item)..."
+                                    className="h-8 text-xs bg-white"
+                                />
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept={`${ACCEPTED_IMAGE_TYPES},.pdf`}
+                                    multiple
+                                    className="hidden"
+                                    onChange={handleCommonFileChange}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-xs gap-1 bg-white shrink-0"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    disabled={attachments.length >= MAX_COMMON_ATTACHMENTS}
+                                >
+                                    <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                                    Anexar em lote ({attachments.length}/{MAX_COMMON_ATTACHMENTS})
+                                </Button>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                                O texto e as até {MAX_COMMON_ATTACHMENTS} fotos em lote serão <strong>somados</strong> à observação e às até {MAX_ITEM_ATTACHMENTS} fotos específicas de cada item.
+                            </p>
                         </div>
                     </div>
 
                     {attachments.length > 0 && (
                         <div className="flex items-center gap-2 flex-wrap pt-1">
+                            <span className="text-[10px] font-bold uppercase text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+                                Comuns do lote:
+                            </span>
                             {attachments.map((att) => (
                                 <div
                                     key={att.id}
-                                    className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-md px-2 py-1 text-[11px] text-slate-700"
+                                    className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-md px-1.5 py-1 text-[11px] text-slate-700"
                                 >
-                                    <FileUp className="w-3 h-3 text-emerald-600" />
-                                    <span className="max-w-[140px] truncate">{att.name}</span>
+                                    {att.type === "photo" ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img src={att.url} alt={att.name} className="w-5 h-5 rounded object-cover" />
+                                    ) : (
+                                        <FileUp className="w-3.5 h-3.5 text-emerald-600" />
+                                    )}
+                                    <span className="max-w-[110px] truncate">{att.name}</span>
                                     <button
                                         type="button"
                                         onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
@@ -777,6 +897,7 @@ export function BatchAssessmentDialog({
                             const isSelected = Boolean(draft?.selected);
                             const existing = getExistingForNode(item.node.id);
                             const effectiveRating = draft?.rating;
+                            const itemAttachments = draft?.attachments || [];
                             const isInProject = Boolean(
                                 activeProject &&
                                     Array.from(item.matchKeys).some((k) => activeProjectKeys.has(k))
@@ -845,18 +966,74 @@ export function BatchAssessmentDialog({
                                     </div>
 
                                     {isSelected && (
-                                        <div className="mt-3 pl-7">
+                                        <div className="mt-3 pl-7 space-y-2">
+                                            {commonObservation.trim() && (
+                                                <div className="text-[11px] bg-emerald-50 border border-emerald-200/80 rounded-lg px-2.5 py-1.5 text-emerald-900">
+                                                    <span className="font-bold">Observação comum incluída:</span>{" "}
+                                                    <span className="italic">&ldquo;{commonObservation.trim()}&rdquo;</span>
+                                                    <span className="text-emerald-700"> — o texto abaixo será somado a ela.</span>
+                                                </div>
+                                            )}
+
                                             <Textarea
                                                 value={draft?.observation ?? ""}
                                                 onChange={(e) => setItemObservation(item, e.target.value)}
                                                 placeholder={
                                                     commonObservation.trim()
-                                                        ? `Usará a observação em comum ("${commonObservation.trim().slice(0, 40)}...") se ficar em branco`
-                                                        : "Observação individual para este item (opcional se informou o nível)..."
+                                                        ? "Escreva uma observação específica para este item (será somada ao texto em comum)..."
+                                                        : "Observação específica para este item (opcional se informou o nível)..."
                                                 }
                                                 rows={2}
                                                 className="text-xs bg-white resize-none"
                                             />
+
+                                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-7 text-[11px] gap-1 bg-white"
+                                                    disabled={itemAttachments.length >= MAX_ITEM_ATTACHMENTS}
+                                                    onClick={() => {
+                                                        activeItemUploadIdRef.current = item.node.id;
+                                                        itemFileInputRef.current?.click();
+                                                    }}
+                                                >
+                                                    <Camera className="w-3 h-3 text-emerald-600" />
+                                                    Foto/doc específico ({itemAttachments.length}/{MAX_ITEM_ATTACHMENTS})
+                                                </Button>
+                                                {attachments.length > 0 && (
+                                                    <span className="text-[10px] text-slate-500">
+                                                        + {attachments.length} foto(s) comum(ns) do lote = {attachments.length + itemAttachments.length} no total
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {itemAttachments.length > 0 && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    {itemAttachments.map((att) => (
+                                                        <div
+                                                            key={att.id}
+                                                            className="flex items-center gap-1.5 bg-white border border-emerald-200 rounded-md px-1.5 py-1 text-[11px] text-slate-700"
+                                                        >
+                                                            {att.type === "photo" ? (
+                                                                // eslint-disable-next-line @next/next/no-img-element
+                                                                <img src={att.url} alt={att.name} className="w-5 h-5 rounded object-cover" />
+                                                            ) : (
+                                                                <FileUp className="w-3.5 h-3.5 text-emerald-600" />
+                                                            )}
+                                                            <span className="max-w-[110px] truncate">{att.name}</span>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => removeItemAttachment(item.node.id, att.id)}
+                                                                className="text-slate-400 hover:text-red-500"
+                                                            >
+                                                                <X className="w-3 h-3" />
+                                                            </button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </div>
@@ -904,4 +1081,3 @@ export function BatchAssessmentDialog({
         </Dialog>
     );
 }
-

@@ -8,6 +8,7 @@ export interface BatchAssessmentItemInput {
     observations?: string;
     studentId?: string;
     scope?: 'student';
+    attachments?: AssessmentAttachment[];
 }
 
 export interface BatchAssessmentPayload {
@@ -55,6 +56,9 @@ export const AssessmentService = {
             body: JSON.stringify(payload),
         });
         if (!response.ok) {
+            if (response.status === 413) {
+                throw new Error('O volume total das fotos enviadas ultrapassou o limite da requisição. Tente enviar menos fotos ou em lotes menores.');
+            }
             const errBody = await response.json().catch(() => ({}));
             throw new Error(errBody?.error || 'Falha ao salvar avaliações em lote.');
         }

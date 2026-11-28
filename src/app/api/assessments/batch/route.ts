@@ -5,6 +5,13 @@ import prisma from "@/lib/prisma";
 
 const ALLOWED_ROLES = new Set(["teacher", "admin", "director", "coordinator"]);
 
+interface BatchAttachmentInput {
+    type: string;
+    url: string;
+    name?: string;
+    capturedAt: string;
+}
+
 interface BatchItemInput {
     assessmentId?: string;
     knowledgeNodeId: string;
@@ -12,13 +19,7 @@ interface BatchItemInput {
     observations?: string;
     studentId?: string;
     scope?: string;
-}
-
-interface BatchAttachmentInput {
-    type: string;
-    url: string;
-    name?: string;
-    capturedAt: string;
+    attachments?: BatchAttachmentInput[];
 }
 
 export async function POST(request: Request) {
@@ -81,8 +82,14 @@ export async function POST(request: Request) {
                 ? body.period.trim()
                 : null;
         const isPublished = body?.isPublished !== undefined ? Boolean(body.isPublished) : true;
+        if (Array.isArray(body?.attachments) && body.attachments.length > 10) {
+            return NextResponse.json(
+                { error: "Máximo de 10 evidências comuns por avaliação em lote." },
+                { status: 400 }
+            );
+        }
         const rawAttachments: BatchAttachmentInput[] = Array.isArray(body?.attachments)
-            ? body.attachments.slice(0, 3)
+            ? body.attachments.slice(0, 10)
             : [];
 
         const dedupedMap = new Map<string, BatchItemInput>();
@@ -102,6 +109,12 @@ export async function POST(request: Request) {
             if (item.studentId && item.studentId.trim() !== studentId) {
                 return NextResponse.json(
                     { error: "Não é permitido avaliar alunos diferentes em uma avaliação em lote." },
+                    { status: 400 }
+                );
+            }
+            if (Array.isArray(item.attachments) && item.attachments.length > 3) {
+                return NextResponse.json(
+                    { error: "Máximo de 3 evidências específicas por habilidade/competência." },
                     { status: 400 }
                 );
             }
@@ -131,6 +144,7 @@ export async function POST(request: Request) {
                 knowledgeNodeId: item.knowledgeNodeId.trim(),
                 rating: hasValidRating ? item.rating : undefined,
                 observations: obs,
+                attachments: Array.isArray(item.attachments) ? item.attachments.slice(0, 3) : [],
             });
         }
 
@@ -174,9 +188,14 @@ export async function POST(request: Request) {
                     }
                 }
 
+                const combinedAttachments = [
+                    ...rawAttachments,
+                    ...(Array.isArray(item.attachments) ? item.attachments : []),
+                ];
+
                 const attachmentsCreate =
-                    rawAttachments.length > 0
-                        ? rawAttachments.map((att) => ({
+                    combinedAttachments.length > 0
+                        ? combinedAttachments.map((att) => ({
                               type: att.type === "document" ? "document" : "photo",
                               url: att.url,
                               name: att.name || null,
