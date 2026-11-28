@@ -18,6 +18,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useSession } from "next-auth/react";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
+import { processImageFiles } from "@/lib/image-compressor";
+import { toast } from "sonner";
 
 
 interface PegadaPostCardProps {
@@ -38,6 +40,7 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
     const [framingModalOpen, setFramingModalOpen] = useState(false);
     const [imageToFrame, setImageToFrame] = useState<{ src: string; index: number } | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [isProcessingPhotos, setIsProcessingPhotos] = useState(false);
     const [isLiking, setIsLiking] = useState(false);
     const [isCommenting, setIsCommenting] = useState(false);
     const [lightboxData, setLightboxData] = useState<{ photos: string[], index: number } | null>(null);
@@ -100,43 +103,19 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
         if (availableSlots <= 0) return;
 
         const filesToProcess = files.slice(0, availableSlots);
-
-        const promises = filesToProcess.map(file => {
-            return new Promise<string>((resolve) => {
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    const img = new Image();
-                    img.onload = () => {
-                        const canvas = document.createElement('canvas');
-                        let width = img.width;
-                        let height = img.height;
-                        const MAX_DIMENSION = 1600;
-                        if (width > height && width > MAX_DIMENSION) {
-                            height = Math.round((height * MAX_DIMENSION) / width);
-                            width = MAX_DIMENSION;
-                        } else if (height > MAX_DIMENSION) {
-                            width = Math.round((width * MAX_DIMENSION) / height);
-                            height = MAX_DIMENSION;
-                        }
-                        canvas.width = width;
-                        canvas.height = height;
-                        const ctx = canvas.getContext('2d');
-                        if (ctx) {
-                            ctx.imageSmoothingEnabled = true;
-                            ctx.imageSmoothingQuality = "high";
-                            ctx.drawImage(img, 0, 0, width, height);
-                        }
-                        resolve(canvas.toDataURL('image/jpeg', 0.85));
-                    };
-                    img.src = reader.result as string;
-                };
-                reader.readAsDataURL(file);
-            });
-        });
-
-        const newPhotos = await Promise.all(promises);
-        setEditPhotos(prev => [...prev, ...newPhotos].slice(0, 5));
-        if (editFileInputRef.current) editFileInputRef.current.value = "";
+        setIsProcessingPhotos(true);
+        try {
+            const { valid, failedFiles } = await processImageFiles(filesToProcess, 1000, 0.75);
+            if (valid.length > 0) {
+                setEditPhotos(prev => [...prev, ...valid].slice(0, 5));
+            }
+            if (failedFiles.length > 0) {
+                toast.error(`Não foi possível processar: ${failedFiles.join(", ")}. Tente exportar como JPEG ou PNG.`);
+            }
+        } finally {
+            setIsProcessingPhotos(false);
+            if (editFileInputRef.current) editFileInputRef.current.value = "";
+        }
     };
 
     const handleRemoveEditPhoto = (index: number) => {
@@ -211,12 +190,12 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                 title: editTitle.trim(),
                 content: editContent.trim(),
                 mediaUrls: editPhotos,
-                mediaUrl: editPhotos.length > 0 ? editPhotos[0] : null,
             });
             setIsEditing(false);
             if (onUpdated) onUpdated();
-        } catch (error) {
+        } catch (error: any) {
             console.error("Erro ao atualizar pegada:", error);
+            toast.error(error?.message || "Erro ao atualizar pegada.");
         } finally {
             setIsLoading(false);
         }
@@ -288,10 +267,11 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                                             type="button"
                                             variant="outline"
                                             size="sm"
+                                            disabled={isProcessingPhotos}
                                             onClick={() => editFileInputRef.current?.click()}
                                             className="text-xs text-indigo-600 hover:text-indigo-700 h-8 gap-1.5"
                                         >
-                                            <Pencil className="h-3.5 w-3.5" /> Adicionar foto
+                                            <Pencil className="h-3.5 w-3.5" /> {isProcessingPhotos ? "Processando..." : "Adicionar foto"}
                                         </Button>
                                     )}
                                 </div>
@@ -299,7 +279,7 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                                 <input
                                     type="file"
                                     multiple
-                                    accept="image/*"
+                                    accept="image/*,.heic,.heif"
                                     ref={editFileInputRef}
                                     onChange={handleEditFileChange}
                                     className="hidden"
@@ -354,7 +334,7 @@ export function PegadaPostCard({ post, onUpdated, onDeleted }: PegadaPostCardPro
                             <Button 
                                 size="sm" 
                                 onClick={handleUpdate} 
-                                disabled={isLoading || !editContent.trim()} 
+                                disabled={isLoading || isProcessingPhotos || !editContent.trim()} 
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
                             >
                                 {isLoading ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}

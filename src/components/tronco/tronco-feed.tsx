@@ -18,6 +18,7 @@ import { ptBR } from "date-fns/locale";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
+import { processImageFiles } from "@/lib/image-compressor";
 
 
 type LoadedPost = ClassBoardPost & { interactions: PostInteraction[] };
@@ -373,52 +374,16 @@ export function TroncoFeed({ classId, categoryFilter, classes = [] }: { classId?
 
         const filesToProcess = files.slice(0, availableSlots);
 
-        const promises = filesToProcess.map(file => {
-            return new Promise<string>((resolve) => {
-                const reader = new FileReader();
-                reader.onloadend = () => {
-                    const img = new Image();
-                    img.onload = () => {
-                        const canvas = document.createElement("canvas");
-                        const MAX_DIM = 1200;
-                        let width = img.width;
-                        let height = img.height;
-
-                        if (width > height) {
-                            if (width > MAX_DIM) {
-                                height = Math.round((height * MAX_DIM) / width);
-                                width = MAX_DIM;
-                            }
-                        } else {
-                            if (height > MAX_DIM) {
-                                width = Math.round((width * MAX_DIM) / height);
-                                height = MAX_DIM;
-                            }
-                        }
-
-                        canvas.width = width;
-                        canvas.height = height;
-                        const ctx = canvas.getContext("2d");
-                        if (ctx) {
-                            ctx.imageSmoothingEnabled = true;
-                            ctx.imageSmoothingQuality = "high";
-                            ctx.drawImage(img, 0, 0, width, height);
-                        }
-
-                        const dataUrl = canvas.toDataURL("image/jpeg", 0.75);
-                        resolve(dataUrl);
-                    };
-                    img.src = reader.result as string;
-                };
-                reader.readAsDataURL(file);
-            });
-        });
-
-        const newPhotos = await Promise.all(promises);
-        setEditForm(prev => ({
-            ...prev,
-            photos: [...prev.photos, ...newPhotos].slice(0, 5)
-        }));
+        const { valid, failedFiles } = await processImageFiles(filesToProcess, 1000, 0.75);
+        if (valid.length > 0) {
+            setEditForm(prev => ({
+                ...prev,
+                photos: [...prev.photos, ...valid].slice(0, 5)
+            }));
+        }
+        if (failedFiles.length > 0) {
+            toast.error(`Não foi possível processar: ${failedFiles.join(", ")}. Tente exportar como JPEG ou PNG.`);
+        }
         if (editFileInputRef.current) editFileInputRef.current.value = "";
     };
 
@@ -742,7 +707,7 @@ export function TroncoFeed({ classId, categoryFilter, classes = [] }: { classId?
                                 </div>
                                 <input
                                     type="file"
-                                    accept="image/*"
+                                    accept="image/*,.heic,.heif"
                                     multiple
                                     className="hidden"
                                     ref={editFileInputRef}

@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { useSession } from "next-auth/react";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
 import { combinePortfolioDescription } from "@/lib/portfolio-utils";
+import { processImageFiles } from "@/lib/image-compressor";
 
 
 interface BulkPortfolioDialogProps {
@@ -63,6 +64,7 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
     const [imageToFrame, setImageToFrame] = useState<{ src: string; index: number } | null>(null);
     const [baseNarrative, setBaseNarrative] = useState("");
     const [isSaving, setIsSaving] = useState(false);
+    const [isProcessingImages, setIsProcessingImages] = useState(false);
 
     // Step 2: Individualization State
     const [forms, setForms] = useState<Record<string, StudentPortfolioForm>>({});
@@ -167,45 +169,20 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
 
         const filesToProcess = files.slice(0, currentSlots);
 
+        setIsProcessingImages(true);
         try {
-            const promises = filesToProcess.map(file => {
-                return new Promise<string>((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = (event) => {
-                        const img = new Image();
-                        img.onload = () => {
-                            const canvas = document.createElement('canvas');
-                            let width = img.width;
-                            let height = img.height;
-                            const MAX_DIMENSION = 1000;
-                            if (width > height && width > MAX_DIMENSION) {
-                                height *= MAX_DIMENSION / width;
-                                width = MAX_DIMENSION;
-                            } else if (height > MAX_DIMENSION) {
-                                width *= MAX_DIMENSION / height;
-                                height = MAX_DIMENSION;
-                            }
-                            canvas.width = width;
-                            canvas.height = height;
-                            const ctx = canvas.getContext('2d');
-                            ctx?.drawImage(img, 0, 0, width, height);
-                            resolve(canvas.toDataURL('image/jpeg', 0.75));
-                        };
-                        img.onerror = () => resolve(event.target?.result as string);
-                        img.src = event.target?.result as string;
-                    };
-                    reader.onerror = () => resolve("");
-                    reader.readAsDataURL(file);
-                });
-            });
-
-            const newBase64s = await Promise.all(promises);
-            const valid = newBase64s.filter(Boolean);
-            setImages(prev => [...prev, ...valid].slice(0, 5));
+            const { valid, failedFiles } = await processImageFiles(filesToProcess, 1000, 0.75);
+            if (valid.length > 0) {
+                setImages(prev => [...prev, ...valid].slice(0, 5));
+            }
+            if (failedFiles.length > 0) {
+                toast.error(`Não foi possível processar: ${failedFiles.join(", ")}. Tente exportar como JPEG ou PNG.`);
+            }
         } catch (err) {
             console.error("Erro ao processar fotos:", err);
             toast.error("Erro ao carregar fotos");
         } finally {
+            setIsProcessingImages(false);
             if (e.target) e.target.value = '';
             if (fileInputRef.current) fileInputRef.current.value = '';
         }
@@ -255,7 +232,6 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                     date: dateStr,
                     title: title.trim(),
                     description: entryContent,
-                    imageUrl: images[0] || "",
                     images: images,
                     tags: tagsArray
                 };
@@ -276,7 +252,6 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                 type: "photo",
                 title: title.trim(),
                 content: baseNarrative.trim() || "Nova vivência registrada para a turma.",
-                mediaUrl: images[0] || undefined,
                 mediaUrls: images,
                 tags: tagsArray,
                 classId: involvedClassIds.length === 1 ? involvedClassIds[0] : (involvedClassIds.length > 0 ? involvedClassIds[0] : "all"),
@@ -287,9 +262,9 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
             if (onSuccess) onSuccess();
             onOpenChange(false);
             toast.success("Vivência registrada no portfólio de todos os selecionados!");
-        } catch (error) {
+        } catch (error: any) {
             console.error(error);
-            toast.error("Ocorreu um erro ao salvar o registro. Tente novamente.");
+            toast.error(error?.message || "Ocorreu um erro ao salvar o registro. Tente novamente.");
         } finally {
             setIsSaving(false);
         }
@@ -467,17 +442,18 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                                                     type="button"
                                                     variant="ghost"
                                                     size="sm"
+                                                    disabled={isProcessingImages}
                                                     onClick={handleImageClick}
                                                     className="h-6 text-[10px] font-bold text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 px-2 flex items-center gap-1"
                                                 >
                                                     <ImagePlus className="w-3.5 h-3.5" />
-                                                    + Adicionar Foto
+                                                    {isProcessingImages ? "Processando..." : "+ Adicionar Foto"}
                                                 </Button>
                                             )}
                                             <Badge variant="secondary" className="text-[10px] font-bold">{images.length}/5 fotos</Badge>
                                         </div>
                                     </div>
-                                    <input type="file" multiple ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageChange} />
+                                    <input type="file" multiple ref={fileInputRef} className="hidden" accept="image/*,.heic,.heif" onChange={handleImageChange} />
 
                                     <div className="w-full overflow-x-auto overflow-y-hidden pb-3 pt-1 flex items-center gap-3 border border-slate-200/80 rounded-2xl bg-slate-50/70 p-2 scrollbar-thin scrollbar-thumb-slate-300 scrollbar-track-slate-100 min-h-[140px]">
                                         {images.map((img, idx) => (
@@ -631,10 +607,10 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                             <Button
                                 onClick={handleSave}
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl px-10 shadow-lg shadow-emerald-100 gap-2 disabled:bg-emerald-600/70"
-                                disabled={isSaving || !title.trim() || Object.values(forms).filter(f => f.selected).length === 0}
+                                disabled={isSaving || isProcessingImages || !title.trim() || Object.values(forms).filter(f => f.selected).length === 0}
                             >
                                 {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} 
-                                {isSaving ? "Salvando..." : "Salvar no Portfólio"}
+                                {isProcessingImages ? "Processando fotos..." : isSaving ? "Salvando..." : "Salvar no Portfólio"}
                             </Button>
                         )}
                     </div>

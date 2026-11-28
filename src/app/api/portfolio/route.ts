@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
                 date,
                 title,
                 description,
-                imageUrl: imageUrl || null,
+                imageUrl: imageUrl || (Array.isArray(images) && images.length > 0 ? images[0] : null),
                 images: images || [],
                 tags: tags || [],
             },

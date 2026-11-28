@@ -28,6 +28,7 @@ import { getStudents } from "@/services/student.service";
 import { SchoolClass } from "@/types/school-class";
 import { Student } from "@/types/student";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
+import { processImageFiles } from "@/lib/image-compressor";
 
 interface PegadaNewPostProps {
     onSuccess?: () => void;
@@ -50,6 +51,7 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const videoInputRef = useRef<HTMLInputElement>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [isProcessingImages, setIsProcessingImages] = useState(false);
 
     useEffect(() => {
         getClasses().then(setClasses).catch(console.error);
@@ -76,7 +78,7 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                 type,
                 title: title.trim(),
                 content: content.trim(),
-                mediaUrl: mediaUrls.length > 0 ? mediaUrls[0] : undefined,
+                mediaUrl: type === "video" && mediaUrls.length > 0 ? mediaUrls[0] : undefined,
                 mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
                 classId: targetClassIds[0] || "all",
                 classIds: targetClassIds,
@@ -91,9 +93,9 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
             setTargetClassIds(["all"]);
             setIsExpanded(false);
             if (onSuccess) onSuccess();
-        } catch (error) {
+        } catch (error: any) {
             console.error("Erro ao postar pegada:", error);
-            toast.error("Ocorreu um erro ao postar. Tente novamente.");
+            toast.error(error?.message || "Ocorreu um erro ao postar. Tente novamente.");
         } finally {
             setIsSubmitting(false);
         }
@@ -118,44 +120,22 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                 return;
             }
             const filesToProcess = files.slice(0, currentSlots);
-            const promises = filesToProcess.map(file => {
-                return new Promise<string>((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = (event) => {
-                        const img = new Image();
-                        img.onload = () => {
-                            const canvas = document.createElement('canvas');
-                            let width = img.width;
-                            let height = img.height;
-                            const MAX_DIMENSION = 800; // Limit rendering size
-                            if (width > height && width > MAX_DIMENSION) {
-                                height *= MAX_DIMENSION / width;
-                                width = MAX_DIMENSION;
-                            } else if (height > MAX_DIMENSION) {
-                                width *= MAX_DIMENSION / height;
-                                height = MAX_DIMENSION;
-                            }
-                            canvas.width = width;
-                            canvas.height = height;
-                            const ctx = canvas.getContext('2d');
-                            ctx?.drawImage(img, 0, 0, width, height);
-                            // Quality 0.7 to significantly reduce Base64 string length
-                            resolve(canvas.toDataURL('image/jpeg', 0.7));
-                        };
-                        img.onerror = () => resolve(event.target?.result as string);
-                        img.src = event.target?.result as string;
-                    };
-                    reader.onerror = () => resolve("");
-                    reader.readAsDataURL(file);
-                });
-            });
-            const results = await Promise.all(promises);
-            const valid = results.filter(Boolean);
-            setMediaUrls(prev => {
-                const newUrls = type === 'photo' ? [...prev, ...valid] : valid;
-                return newUrls.slice(0, 5); // Limita a 5 fotos no total
-            });
-            setType(fileType);
+            setIsProcessingImages(true);
+            try {
+                const { valid, failedFiles } = await processImageFiles(filesToProcess, 1000, 0.75);
+                if (valid.length > 0) {
+                    setMediaUrls(prev => {
+                        const newUrls = type === 'photo' ? [...prev, ...valid] : valid;
+                        return newUrls.slice(0, 5); // Limita a 5 fotos no total
+                    });
+                    setType(fileType);
+                }
+                if (failedFiles.length > 0) {
+                    toast.error(`Não foi possível processar: ${failedFiles.join(", ")}. Tente exportar como JPEG ou PNG.`);
+                }
+            } finally {
+                setIsProcessingImages(false);
+            }
         }
 
         if (e.target) e.target.value = '';
@@ -328,7 +308,7 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                                     multiple
                                     ref={fileInputRef}
                                     className="hidden"
-                                    accept="image/*"
+                                    accept="image/*,.heic,.heif"
                                     onChange={(e) => handleFileChange(e, 'photo')}
                                 />
                                 <input
@@ -341,10 +321,11 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                                 <Button
                                     variant={type === 'photo' ? 'default' : 'outline'}
                                     size="sm"
+                                    disabled={isProcessingImages}
                                     onClick={() => fileInputRef.current?.click()}
                                     className={`gap-1.5 rounded-full ${type === 'photo' ? 'bg-indigo-600' : 'bg-white border-indigo-100 text-indigo-600'}`}
                                 >
-                                    <ImageIcon className="h-3.5 w-3.5" /> Fotos
+                                    <ImageIcon className="h-3.5 w-3.5" /> {isProcessingImages ? "Processando fotos..." : "Fotos"}
                                 </Button>
                                 <Button
                                     variant={type === 'video' ? 'default' : 'outline'}
@@ -367,8 +348,8 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                                 </Button>
                             </div>
 
-                            <Button onClick={handlePost} disabled={!title.trim() || !content.trim() || isSubmitting} className="bg-indigo-600 hover:bg-indigo-700 shadow-md px-6">
-                                {isSubmitting ? "Postando..." : "Postar"}
+                            <Button onClick={handlePost} disabled={!title.trim() || !content.trim() || isSubmitting || isProcessingImages} className="bg-indigo-600 hover:bg-indigo-700 shadow-md px-6">
+                                {isProcessingImages ? "Processando fotos..." : isSubmitting ? "Postando..." : "Postar"}
                             </Button>
                         </div>
                     </div>

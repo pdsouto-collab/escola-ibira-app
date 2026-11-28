@@ -19,7 +19,12 @@ export async function createPegada(post: Partial<PegadaPost>): Promise<PegadaPos
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(post)
     });
-    if (!res.ok) throw new Error("Erro ao criar pegada");
+    if (!res.ok) {
+        if (res.status === 413) {
+            throw new Error("As fotos excederam o limite máximo permitido. Tente enviar menos fotos por vez.");
+        }
+        throw new Error("Erro ao criar pegada");
+    }
     return res.json();
 }
 
@@ -29,7 +34,12 @@ export async function updatePegada(id: string, updates: Partial<PegadaPost>): Pr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updates)
     });
-    if (!res.ok) throw new Error("Erro ao atualizar pegada");
+    if (!res.ok) {
+        if (res.status === 413) {
+            throw new Error("As fotos excederam o limite máximo permitido. Tente enviar menos fotos por vez.");
+        }
+        throw new Error("Erro ao atualizar pegada");
+    }
     return res.json();
 }
 

@@ -29,6 +29,7 @@ import {
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
+import { compressImage } from "@/lib/image-compressor";
 
 export default function MuralPage() {
     const { data: session } = useSession();
@@ -56,41 +57,7 @@ export default function MuralPage() {
 
     // Helper function to compress image files before storing / sending to prevent payload limits
     const compressImageFile = (file: File, maxDim = 1280, quality = 0.82): Promise<string> => {
-        return new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const rawData = e.target?.result as string;
-                const img = new Image();
-                img.onload = () => {
-                    let { width, height } = img;
-                    if (width > maxDim || height > maxDim) {
-                        if (width > height) {
-                            height = Math.round((height * maxDim) / width);
-                            width = maxDim;
-                        } else {
-                            width = Math.round((width * maxDim) / height);
-                            height = maxDim;
-                        }
-                    }
-                    const canvas = document.createElement("canvas");
-                    canvas.width = width;
-                    canvas.height = height;
-                    const ctx = canvas.getContext("2d");
-                    if (!ctx) {
-                        resolve(rawData);
-                        return;
-                    }
-                    ctx.imageSmoothingEnabled = true;
-                    ctx.imageSmoothingQuality = "high";
-                    ctx.drawImage(img, 0, 0, width, height);
-                    resolve(canvas.toDataURL("image/jpeg", quality));
-                };
-                img.onerror = () => resolve(rawData);
-                img.src = rawData;
-            };
-            reader.onerror = () => resolve("");
-            reader.readAsDataURL(file);
-        });
+        return compressImage(file, maxDim, quality);
     };
 
     const [viewTab, setViewTab] = useState<"active" | "archived">("active");
@@ -441,7 +408,7 @@ export default function MuralPage() {
                                 />
                                 <input
                                     type="file"
-                                    accept="image/*"
+                                    accept="image/*,.heic,.heif"
                                     ref={fileInputRef}
                                     onChange={async (e) => {
                                         const file = e.target.files?.[0];
