@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useSession } from "next-auth/react";
 import { ImageFramingDialog } from "@/components/ui/image-framing-dialog";
+import { combinePortfolioDescription } from "@/lib/portfolio-utils";
 
 
 interface BulkPortfolioDialogProps {
@@ -31,6 +32,7 @@ interface BulkPortfolioDialogProps {
     classes: SchoolClass[];
     classId: string; // Now defaults to "all" but kept for compatibility
     students: Student[];
+    onSuccess?: () => void;
 }
 
 interface StudentPortfolioForm {
@@ -40,7 +42,7 @@ interface StudentPortfolioForm {
     individualNote: string;
 }
 
-export function BulkPortfolioDialog({ open, onOpenChange, date, classes, students }: BulkPortfolioDialogProps) {
+export function BulkPortfolioDialog({ open, onOpenChange, date, classes, students, onSuccess }: BulkPortfolioDialogProps) {
     const { data: session } = useSession();
     const currentUser = session?.user as any;
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -216,21 +218,6 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
         }));
     };
 
-    const handleAutoFill = () => {
-        setForms(prev => {
-            const next = { ...prev };
-            Object.keys(next).forEach(studentId => {
-                if (next[studentId].selected) {
-                    next[studentId] = {
-                        ...next[studentId],
-                        individualNote: next[studentId].individualNote || baseNarrative
-                    };
-                }
-            });
-            return next;
-        });
-    };
-
     const handleSave = async () => {
         if (!title.trim()) {
             toast.warning("Por favor, dê um título para a vivência.");
@@ -242,6 +229,16 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
             return;
         }
 
+        const hasAnyText = Boolean(baseNarrative.trim()) || selectedStudentIds.some((sid) => {
+            const form = forms[sid];
+            return Boolean(form?.selected && form.individualNote.trim());
+        });
+
+        if (!hasAnyText) {
+            toast.warning("Por favor, escreva o relato coletivo ou ao menos uma observação individual.");
+            return;
+        }
+
         const tagsArray = tagsInput.split(",").map(t => t.trim()).filter(t => t.length > 0);
 
         setIsSaving(true);
@@ -250,7 +247,7 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                 const form = forms[studentId];
                 if (!form || !form.selected) return;
 
-                const entryContent = form.individualNote.trim() || baseNarrative.trim();
+                const entryContent = combinePortfolioDescription(baseNarrative, form.individualNote);
                 if (!entryContent) return;
 
                 const entryData: Omit<PortfolioEntry, "id" | "createdAt" | "updatedAt"> = {
@@ -287,6 +284,7 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                 studentIds: selectedStudentIds,
             });
 
+            if (onSuccess) onSuccess();
             onOpenChange(false);
             toast.success("Vivência registrada no portfólio de todos os selecionados!");
         } catch (error) {
@@ -526,18 +524,21 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
                                 </div>
 
                                 <div>
-                                    <div className="flex items-center justify-between mb-2">
-                                        <Label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Narrativa Base</Label>
-                                        <Button variant="ghost" size="sm" className="h-6 text-[9px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 uppercase" onClick={handleAutoFill}>
-                                            Replicar em Todos
-                                        </Button>
+                                    <div className="flex items-center justify-between mb-2 gap-2">
+                                        <Label className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Relato Coletivo (Narrativa Base)</Label>
+                                        <Badge variant="secondary" className="text-[9px] font-bold text-indigo-600 bg-indigo-50 uppercase shrink-0">
+                                            Aplicado a todos
+                                        </Badge>
                                     </div>
                                     <Textarea
-                                        placeholder="Descreva o que aconteceu de forma geral para contextualizar as notas individuais..."
+                                        placeholder="Descreva o que aconteceu no coletivo. Este relato será salvo automaticamente para todas as crianças selecionadas..."
                                         className="h-32 resize-none text-xs border-slate-200 focus-visible:ring-indigo-500 bg-slate-50/50"
                                         value={baseNarrative || ""}
                                         onChange={e => setBaseNarrative(e.target.value)}
                                     />
+                                    <p className="text-[10px] text-slate-400 mt-1.5 leading-snug">
+                                        Os comentários individuais preenchidos ao lado serão somados a este relato coletivo.
+                                    </p>
                                 </div>
                             </div>
 
@@ -580,7 +581,7 @@ export function BulkPortfolioDialog({ open, onOpenChange, date, classes, student
 
                                                         <div className="flex-1">
                                                             <Textarea
-                                                                placeholder={`Como foi a vivência de ${student.name.split(' ')[0]}?`}
+                                                                placeholder={`Comentário individual sobre ${student.name.split(' ')[0]} (opcional — será somado ao relato coletivo)...`}
                                                                 className="min-h-[100px] text-xs resize-none bg-slate-50 border-slate-100 focus:bg-white transition-all rounded-xl"
                                                                 value={form.individualNote || ""}
                                                                 onChange={e => updateForm(sid, { individualNote: e.target.value })}

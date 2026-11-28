@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PortfolioEntryViewer } from "@/components/portfolio/portfolio-entry-viewer";
 import type { PortfolioEntry } from "@/types/portfolio-entry";
 import { matchesPeriod } from "@/lib/filter-utils";
+import { parsePortfolioDescription } from "@/lib/portfolio-utils";
 
 interface Props {
     studentId: string;
@@ -63,6 +64,7 @@ export function PortfolioReport({
             <div className="grid gap-8 md:grid-cols-1 lg:grid-cols-2">
                 {filteredEntries.map((entry) => {
                     const firstImage = entry.images && entry.images.length > 0 ? entry.images[0] : entry.imageUrl;
+                    const { collective, individual } = parsePortfolioDescription(entry.description);
                     return (
                         <Card key={entry.id} className="overflow-hidden hover:shadow-lg transition-shadow cursor-pointer group" onClick={() => setSelectedEntry(entry)}>
                             <div className="aspect-video w-full bg-slate-200 relative overflow-hidden">
@@ -99,9 +101,19 @@ export function PortfolioReport({
                                 )}
                             </CardHeader>
                             <CardContent className="relative z-10 bg-white">
-                                <p className="text-sm text-slate-600 line-clamp-3">
-                                    {entry.description}
+                                <p className="text-sm text-slate-600 line-clamp-3 whitespace-pre-line">
+                                    {collective}
                                 </p>
+                                {individual && (
+                                    <div className="mt-3 rounded-lg bg-indigo-50/70 border border-indigo-100 p-2.5">
+                                        <span className="block text-[10px] font-bold text-indigo-700 uppercase tracking-wider mb-0.5">
+                                            Observação individual
+                                        </span>
+                                        <p className="text-xs text-slate-700 line-clamp-2 whitespace-pre-line">
+                                            {individual}
+                                        </p>
+                                    </div>
+                                )}
                             </CardContent>
                             <CardFooter className="flex flex-wrap gap-2 pt-0 relative z-10 bg-white">
                                 {entry.tags.map(tag => (

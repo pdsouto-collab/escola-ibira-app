@@ -382,6 +382,7 @@ export function PegadaNewPost({ onSuccess }: PegadaNewPostProps = {}) {
                 classId="all"
                 classes={classes}
                 students={students}
+                onSuccess={onSuccess}
             />
 
             {/* Modal de Enquadramento Reutilizável de Fotos */}

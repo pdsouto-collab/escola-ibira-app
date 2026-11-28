@@ -3,9 +3,10 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { PortfolioEntry } from "@/types/portfolio-entry";
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { parsePortfolioDescription } from "@/lib/portfolio-utils";
 
 interface PortfolioEntryViewerProps {
     open: boolean;
@@ -16,7 +17,13 @@ interface PortfolioEntryViewerProps {
 export function PortfolioEntryViewer({ open, onOpenChange, entry }: PortfolioEntryViewerProps) {
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
+    useEffect(() => {
+        setCurrentImageIndex(0);
+    }, [entry?.id]);
+
     if (!entry) return null;
+
+    const { collective, individual } = parsePortfolioDescription(entry.description);
 
     const images = entry.images && entry.images.length > 0
         ? entry.images
@@ -86,14 +93,37 @@ export function PortfolioEntryViewer({ open, onOpenChange, entry }: PortfolioEnt
                     </div>
 
                     {/* Right Side: Details */}
-                    <div className="md:w-2/5 bg-white p-6 md:border-l border-slate-100 flex flex-col">
-                        <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-4">
-                            Observações do Aluno
-                        </h3>
-                        
-                        <div className="flex-1 text-slate-700 text-base leading-relaxed whitespace-pre-wrap rounded-2xl bg-slate-50 p-6 border border-slate-100">
-                            {entry.description || "Nenhuma observação registrada."}
-                        </div>
+                    <div className="md:w-2/5 bg-white p-6 md:border-l border-slate-100 flex flex-col overflow-y-auto">
+                        {individual ? (
+                            <div className="space-y-4 flex-1">
+                                <div>
+                                    <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">
+                                        Relato Coletivo da Vivência
+                                    </h3>
+                                    <div className="text-slate-700 text-sm leading-relaxed whitespace-pre-wrap rounded-2xl bg-slate-50 p-4 border border-slate-100">
+                                        {collective || "Nenhum relato coletivo registrado."}
+                                    </div>
+                                </div>
+                                <div>
+                                    <h3 className="text-xs font-bold text-indigo-600 uppercase tracking-widest mb-2">
+                                        Observação Individual
+                                    </h3>
+                                    <div className="text-slate-800 text-sm leading-relaxed whitespace-pre-wrap rounded-2xl bg-indigo-50/60 p-4 border border-indigo-100">
+                                        {individual}
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <>
+                                <h3 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-4">
+                                    Observações do Aluno
+                                </h3>
+                                
+                                <div className="flex-1 text-slate-700 text-base leading-relaxed whitespace-pre-wrap rounded-2xl bg-slate-50 p-6 border border-slate-100">
+                                    {collective || "Nenhuma observação registrada."}
+                                </div>
+                            </>
+                        )}
 
                         {entry.tags && entry.tags.length > 0 && (
                             <div className="mt-8">
