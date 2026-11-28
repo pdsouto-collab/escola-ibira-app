@@ -453,6 +453,11 @@ export function RadialMatrix({
             const actualGap = angleSpan > gap ? gap : 0;
             const pathData = describeArc(center, center, innerR + rGap, outerR - rGap, currentStartAngle + actualGap / 2, endAngle - actualGap / 2);
 
+            const libKey = node.libraryItemId?.trim().toLowerCase();
+            const matchedLib = libKey ? (libraryLookup.byId.get(libKey) || libraryLookup.byCode.get(libKey)) : undefined;
+            const tooltipDescription = matchedLib?.description || node.description;
+            const tooltipCode = matchedLib?.code || (node.libraryItemId && !node.libraryItemId.startsWith("lib-") ? node.libraryItemId : undefined);
+
             elements.push(
                 <TooltipProvider key={node.id} delayDuration={300}>
                     <Tooltip>
@@ -476,9 +481,20 @@ export function RadialMatrix({
                                 />
                             </g>
                         </TooltipTrigger>
-                        <TooltipContent side="top" className="max-w-xs z-[9999] pointer-events-none">
-                            <p className="font-semibold text-sm">{node.name}</p>
-                            {node.description && <p className="text-xs text-slate-500 line-clamp-2 mt-1">{node.description}</p>}
+                        <TooltipContent side="top" className="max-w-sm z-[9999] pointer-events-none">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-semibold text-sm">{node.name}</p>
+                                {tooltipCode && (
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800/10 text-slate-600">
+                                        {tooltipCode}
+                                    </span>
+                                )}
+                            </div>
+                            {tooltipDescription && (
+                                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed whitespace-pre-wrap">
+                                    {tooltipDescription}
+                                </p>
+                            )}
                             <p className="text-[10px] text-slate-400 mt-2 uppercase tracking-wide">
                                 Nível: {node.level === 'macro' ? '1' : node.level === 'mesclado' ? '2' : node.level === 'micro' ? '3' : '4'}
                                 {isViewingEvaluation && satLevel > 0 ? " • Avaliado" : (isViewingEvaluation && isTrabalhado ? " • Trabalhado no projeto" : "")}

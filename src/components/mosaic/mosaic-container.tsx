@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { AssessmentDrawer } from "../assessment/assessment-drawer";
 import { Assessment } from "@/types/assessment";
 import { AssessmentService } from "@/services/assessment.service";
@@ -55,6 +56,7 @@ export function MosaicContainer() {
 
     // Assessment Drawer State
     const [drawerCtx, setDrawerCtx] = useState<Partial<Assessment> & { contextLabel: string } | null>(null);
+    const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
 
     // Derived state for display
     const currentData = activeTab === "skill" ? skillsTree : contentsTree;
@@ -212,14 +214,25 @@ export function MosaicContainer() {
             if (student) resolvedClassId = student.classId;
         }
 
+        const libKey = node.libraryItemId?.trim().toLowerCase();
+        const matchedLib = libKey
+            ? libraryItems.find(
+                  lib =>
+                      lib &&
+                      ((lib.id && lib.id.trim().toLowerCase() === libKey) ||
+                          (lib.code && lib.code.trim().toLowerCase() === libKey))
+              )
+            : undefined;
+
+        setMobileDetailOpen(false);
         setDrawerCtx({
             knowledgeNodeId: node.id,
             projectId: selectedProjectId !== "all" ? selectedProjectId : undefined,
             classId: resolvedClassId,
             studentId: selectedStudentId !== "all" ? selectedStudentId : undefined,
             scope: selectedStudentId !== "all" ? "student" : "class",
-            contextLabel: node.name,
-            contextDescription: node.description
+            contextLabel: matchedLib?.code ? `${node.name} (${matchedLib.code})` : node.name,
+            contextDescription: matchedLib?.description || node.description
         } as any);
     };
 
@@ -408,11 +421,33 @@ export function MosaicContainer() {
                             }}
                             onNodeClick={(node: KnowledgeNode) => {
                                 setSelectedNode(node);
+                                if (node && typeof window !== "undefined" && window.innerWidth < 1024) {
+                                    setMobileDetailOpen(true);
+                                } else if (!node) {
+                                    setMobileDetailOpen(false);
+                                }
                             }}
                         />
                     </div>
                 </div>
             </div>
+
+            {/* Mobile/Compact Detail Modal (< lg) */}
+            <Dialog open={mobileDetailOpen && !!selectedNode} onOpenChange={setMobileDetailOpen}>
+                <DialogContent className="lg:hidden max-w-lg w-[92vw] h-[82vh] p-0 overflow-hidden flex flex-col">
+                    <DialogTitle className="sr-only">
+                        {selectedNode?.name || "Detalhes da Trilha"}
+                    </DialogTitle>
+                    <div className="flex-1 overflow-hidden">
+                        <MosaicDetailPanel
+                            node={selectedNode}
+                            treeType={activeTab}
+                            onAvaliacao={currentUser?.role !== "guardian" && !currentUser?.roles?.includes("guardian") ? handleAvaliacao : undefined}
+                            libraryItems={libraryItems}
+                        />
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             {/* Assessment Drawer */}
             {drawerCtx && (
