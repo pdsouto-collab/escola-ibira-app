@@ -1,4 +1,23 @@
 import { Assessment } from '@/types/assessment';
+import { AssessmentAttachment } from '@/types/assessment-attachment';
+
+export interface BatchAssessmentItemInput {
+    assessmentId?: string;
+    knowledgeNodeId: string;
+    rating?: 1 | 2 | 3 | 4 | 5;
+    observations?: string;
+    studentId?: string;
+    scope?: 'student';
+}
+
+export interface BatchAssessmentPayload {
+    studentId: string;
+    projectId?: string;
+    period?: string;
+    isPublished?: boolean;
+    attachments?: AssessmentAttachment[];
+    items: BatchAssessmentItemInput[];
+}
 
 export const AssessmentService = {
     async getAll(params?: { studentId?: string; projectId?: string }): Promise<Assessment[]> {
@@ -26,6 +45,19 @@ export const AssessmentService = {
             body: JSON.stringify(data),
         });
         if (!response.ok) throw new Error('Failed to create assessment');
+        return response.json();
+    },
+
+    async saveBatch(payload: BatchAssessmentPayload): Promise<{ count: number; assessments: Assessment[] }> {
+        const response = await fetch('/api/assessments/batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        if (!response.ok) {
+            const errBody = await response.json().catch(() => ({}));
+            throw new Error(errBody?.error || 'Falha ao salvar avaliações em lote.');
+        }
         return response.json();
     },
 

@@ -10,10 +10,12 @@ import { getClasses } from "@/services/school-class.service";
 import { SchoolClass } from "@/types/school-class";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Layers, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { AssessmentDrawer } from "../assessment/assessment-drawer";
+import { BatchAssessmentDialog } from "../assessment/batch-assessment-dialog";
 import { Assessment } from "@/types/assessment";
 import { AssessmentService } from "@/services/assessment.service";
 import { useSession } from "next-auth/react";
@@ -57,6 +59,8 @@ export function MosaicContainer() {
     // Assessment Drawer State
     const [drawerCtx, setDrawerCtx] = useState<Partial<Assessment> & { contextLabel: string } | null>(null);
     const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+    const [batchOpen, setBatchOpen] = useState(false);
+    const [batchInitialFilter, setBatchInitialFilter] = useState<{ macroId?: string; mescladoId?: string }>({});
 
     // Derived state for display
     const currentData = activeTab === "skill" ? skillsTree : contentsTree;
@@ -206,6 +210,63 @@ export function MosaicContainer() {
         return items;
     }
 
+    async function refreshAssessments() {
+        try {
+            const assessmentsData = await AssessmentService.getAll();
+            if (Array.isArray(assessmentsData)) {
+                setAssessments(assessmentsData);
+            }
+        } catch (error) {
+            console.error("Erro ao atualizar avaliações", error);
+        }
+    }
+
+    const canEvaluate =
+        currentUser?.role !== "guardian" &&
+        !currentUser?.roles?.includes("guardian") &&
+        currentUser?.role !== "nutritionist";
+
+    const selectedStudentObj =
+        selectedStudentId !== "all" ? students.find(s => s.id === selectedStudentId) || null : null;
+
+    const selectedStudentClass = selectedStudentObj?.classId
+        ? classes.find(c => c.id === selectedStudentObj.classId)
+        : undefined;
+
+    const filterTreeForActiveStudent = (tree: KnowledgeNode[]): KnowledgeNode[] => {
+        const targetClassId = selectedStudentObj?.classId || selectedClassId;
+        return tree.filter(node => {
+            const periodMatch = !node.period || node.period === "all" || matchesPeriod(node.period, null, selectedYear);
+            if (!periodMatch) return false;
+            if (!targetClassId || targetClassId === "all") return true;
+            const hasSpecific = tree.some(n => n.classId === targetClassId);
+            return hasSpecific ? node.classId === targetClassId : (!node.classId || node.classId === "all");
+        });
+    };
+
+    const handleOpenBatchAssessment = (node?: KnowledgeNode) => {
+        if (selectedStudentId === "all" || !selectedStudentObj) {
+            toast.warning(
+                "Selecione um único aluno no filtro 'Todos os Alunos' para usar a Avaliação em Lote. Não é permitido avaliar em lote para múltiplos alunos."
+            );
+            return;
+        }
+
+        if (node?.level === "macro") {
+            setBatchInitialFilter({ macroId: node.id });
+        } else if (node?.level === "mesclado") {
+            const parentMacro = currentData.find(macro =>
+                Array.isArray(macro.children) && macro.children.some(child => child.id === node.id)
+            );
+            setBatchInitialFilter({ macroId: parentMacro?.id, mescladoId: node.id });
+        } else {
+            setBatchInitialFilter({});
+        }
+
+        setMobileDetailOpen(false);
+        setBatchOpen(true);
+    };
+
     const handleAvaliacao = (node: KnowledgeNode) => {
         let resolvedClassId = selectedClassId !== "all" ? selectedClassId : undefined;
 
@@ -256,7 +317,9 @@ export function MosaicContainer() {
                 <MosaicDetailPanel
                     node={selectedNode}
                     treeType={activeTab}
-                    onAvaliacao={currentUser?.role !== "guardian" && !currentUser?.roles?.includes("guardian") ? handleAvaliacao : undefined}
+                    onAvaliacao={canEvaluate ? handleAvaliacao : undefined}
+                    onAvaliacaoLote={canEvaluate ? handleOpenBatchAssessment : undefined}
+                    hasSelectedStudent={selectedStudentId !== "all"}
                     libraryItems={libraryItems}
                 />
             </div>
@@ -264,7 +327,7 @@ export function MosaicContainer() {
             {/* Main Content (Chart & Filters) */}
             <div className="flex-1 flex flex-col min-w-0">
                 {/* Header (re-using current logic) */}
-                <header className="flex items-center gap-3 px-6 py-4 border-b">
+                <header className="flex flex-wrap items-center gap-3 px-6 py-4 border-b">
                     {/* Filter: Turma */}
                     <Select
                         value={selectedClassId}
@@ -349,6 +412,28 @@ export function MosaicContainer() {
                             </SelectContent>
                         </Select>
                     </div>
+
+                    {canEvaluate && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenBatchAssessment()}
+                            className={`h-9 text-xs gap-1.5 font-semibold shrink-0 ${
+                                selectedStudentId !== "all"
+                                    ? "bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
+                                    : "bg-slate-50 border-slate-200 text-slate-500 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200"
+                            }`}
+                            title={
+                                selectedStudentId !== "all"
+                                    ? `Avaliar várias habilidades/competências de ${selectedStudentObj?.name}`
+                                    : "Selecione 1 aluno para habilitar a avaliação em lote"
+                            }
+                        >
+                            <Layers className="w-3.5 h-3.5" />
+                            Avaliar em Lote
+                        </Button>
+                    )}
 
                     {/* Habilidades / Conteúdos Toggle */}
                     <div className="flex flex-col gap-1 items-end ml-auto">
@@ -442,7 +527,9 @@ export function MosaicContainer() {
                         <MosaicDetailPanel
                             node={selectedNode}
                             treeType={activeTab}
-                            onAvaliacao={currentUser?.role !== "guardian" && !currentUser?.roles?.includes("guardian") ? handleAvaliacao : undefined}
+                            onAvaliacao={canEvaluate ? handleAvaliacao : undefined}
+                            onAvaliacaoLote={canEvaluate ? handleOpenBatchAssessment : undefined}
+                            hasSelectedStudent={selectedStudentId !== "all"}
                             libraryItems={libraryItems}
                         />
                     </div>
@@ -461,7 +548,29 @@ export function MosaicContainer() {
                 defaultStudentId={drawerCtx.studentId}
                 contextLabel={drawerCtx.contextLabel}
                 contextDescription={(drawerCtx as any).contextDescription}
+                onSaved={refreshAssessments}
             />
+            )}
+
+            {/* Batch Assessment Dialog (Single Student Locked) */}
+            {canEvaluate && (
+                <BatchAssessmentDialog
+                    open={batchOpen}
+                    onOpenChange={setBatchOpen}
+                    student={selectedStudentObj}
+                    studentClass={selectedStudentClass}
+                    skillsTree={filterTreeForActiveStudent(skillsTree)}
+                    contentsTree={filterTreeForActiveStudent(contentsTree)}
+                    initialTab={activeTab}
+                    libraryItems={libraryItems}
+                    existingAssessments={assessments}
+                    projects={projects}
+                    selectedProjectId={selectedProjectId}
+                    selectedYear={selectedYear}
+                    initialMacroId={batchInitialFilter.macroId}
+                    initialMescladoId={batchInitialFilter.mescladoId}
+                    onSaved={refreshAssessments}
+                />
             )}
         </div>
     );

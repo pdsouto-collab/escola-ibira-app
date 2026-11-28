@@ -2,7 +2,7 @@
 
 import { KnowledgeNode } from "@/types/knowledge-node";
 import { KnowledgeLevel } from "@/types/knowledge-level";
-import { ChevronRight, ExternalLink, ClipboardList, ListTree, Link as LinkIcon, Footprints } from "lucide-react";
+import { ChevronRight, ExternalLink, ClipboardList, ListTree, Link as LinkIcon, Footprints, Layers } from "lucide-react";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { ScrollArea } from "../ui/scroll-area";
@@ -15,6 +15,8 @@ interface MosaicDetailPanelProps {
     node: KnowledgeNode | null;
     treeType: "skill" | "content";
     onAvaliacao?: (node: KnowledgeNode) => void;
+    onAvaliacaoLote?: (node: KnowledgeNode) => void;
+    hasSelectedStudent?: boolean;
     libraryItems?: LibraryItem[];
 }
 
@@ -70,7 +72,7 @@ function getLeavesUnderNode(node: KnowledgeNode, targetLevel: KnowledgeLevel): K
     return results;
 }
 
-export function MosaicDetailPanel({ node, treeType, onAvaliacao, libraryItems = [] }: MosaicDetailPanelProps) {
+export function MosaicDetailPanel({ node, treeType, onAvaliacao, onAvaliacaoLote, hasSelectedStudent = false, libraryItems = [] }: MosaicDetailPanelProps) {
     const [bnccProgress, setBnccProgress] = useState<BnccProgressData>({});
 
     useEffect(() => {
@@ -100,6 +102,7 @@ export function MosaicDetailPanel({ node, treeType, onAvaliacao, libraryItems = 
 
     const levelLabel = LEVEL_LABELS[treeType][node.level];
     const canAssessHeader = node.level === "micro" || node.level === "atomico";
+    const canBatchHeader = node.level === "macro" || node.level === "mesclado";
     const matchedLib = resolveLibraryItem(node, libraryItems);
     const fullDescription = matchedLib?.description || node.description || "";
     const displayRef = matchedLib?.code || (node.libraryItemId && !node.libraryItemId.startsWith("lib-") ? node.libraryItemId : node.libraryItemId);
@@ -135,6 +138,26 @@ export function MosaicDetailPanel({ node, treeType, onAvaliacao, libraryItems = 
                             onClick={() => onAvaliacao(node)}
                         >
                             <ClipboardList className="w-3 h-3" /> Avaliar
+                        </Button>
+                    )}
+
+                    {canBatchHeader && onAvaliacaoLote && (
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className={`h-7 text-[10px] gap-1 px-2 ${
+                                hasSelectedStudent
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                                    : "border-amber-200 bg-amber-50/70 text-amber-800 hover:bg-amber-100"
+                            }`}
+                            onClick={() => onAvaliacaoLote(node)}
+                            title={
+                                hasSelectedStudent
+                                    ? "Avaliar em lote as habilidades/competências deste grupo"
+                                    : "Selecione 1 aluno para habilitar avaliação em lote"
+                            }
+                        >
+                            <Layers className="w-3 h-3" /> Avaliar em Lote
                         </Button>
                     )}
                 </div>

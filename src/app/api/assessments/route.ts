@@ -18,8 +18,13 @@ export async function GET(request: Request) {
         if (studentId) filter.studentId = studentId;
         if (projectId) filter.projectId = projectId;
 
-        // Se o usuário não for professor nem admin (ex: pai, aluno), ele só vê avaliações publicadas
-        if (session.user.role !== 'teacher' && session.user.role !== 'admin' && session.user.role !== 'coordinator') {
+        // Se o usuário não for professor, diretor nem admin (ex: pai, aluno), ele só vê avaliações publicadas
+        if (
+            session.user.role !== 'teacher' &&
+            session.user.role !== 'admin' &&
+            session.user.role !== 'director' &&
+            session.user.role !== 'coordinator'
+        ) {
             filter.isPublished = true;
         }
 
