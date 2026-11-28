@@ -95,6 +95,39 @@ const BASE_COLORS = [
     "#06b6d4"  // cyan
 ];
 
+interface LibraryLookup {
+    byId: Map<string, LibraryItem>;
+    byCode: Map<string, LibraryItem>;
+}
+
+function buildLibraryLookup(libraryItems: LibraryItem[] = []): LibraryLookup {
+    const byId = new Map<string, LibraryItem>();
+    const byCode = new Map<string, LibraryItem>();
+    for (const item of libraryItems) {
+        if (!item) continue;
+        if (item.id) byId.set(item.id.trim().toLowerCase(), item);
+        if (item.code) byCode.set(item.code.trim().toLowerCase(), item);
+    }
+    return { byId, byCode };
+}
+
+function getNodeMatchKeys(node: KnowledgeNode, lookup: LibraryLookup): Set<string> {
+    const keys = new Set<string>();
+    if (node.id) {
+        keys.add(node.id.trim().toLowerCase());
+    }
+    if (node.libraryItemId) {
+        const libKey = node.libraryItemId.trim().toLowerCase();
+        keys.add(libKey);
+        const item = lookup.byId.get(libKey) || lookup.byCode.get(libKey);
+        if (item) {
+            if (item.id) keys.add(item.id.trim().toLowerCase());
+            if (item.code) keys.add(item.code.trim().toLowerCase());
+        }
+    }
+    return keys;
+}
+
 function getNodeData(
     node: KnowledgeNode,
     assessments: Assessment[] = [],
@@ -103,20 +136,24 @@ function getNodeData(
     classId: string = "all",
     selectedProjectId: string = "all",
     libraryItems: LibraryItem[] = [],
-    selectedYear = "all"
+    selectedYear = "all",
+    lookup: LibraryLookup = buildLibraryLookup(libraryItems),
+    studentClassMap: Map<string, string> = new Map(),
+    rootClassId?: string
 ): { points: number; maxPoints: number; sat: number; isTrabalhado: boolean } {
     const relevantProjects = (projects || []).filter(p => {
         if (!p) return false;
-        const isActive = p.status === 'active';
+        const isEligibleStatus = p.status === 'active' || p.status === 'completed';
         const matchesFilter = selectedProjectId === "all" || p.id === selectedProjectId;
-        return isActive && matchesFilter;
+        return isEligibleStatus && matchesFilter;
     });
 
-    let isTrabalhado = false;
+    const nodeKeys = getNodeMatchKeys(node, lookup);
 
     // Check if node itself or any of its children are in a project
-    const checkInProject = (n: KnowledgeNode): boolean => {
+    const checkInProject = (n: KnowledgeNode, nKeys?: Set<string>): boolean => {
         if (!n) return false;
+        const keys = nKeys || getNodeMatchKeys(n, lookup);
         const inThisNode = relevantProjects.some(p => {
             if (!p) return false;
             const pStudents = Array.isArray(p.students) ? p.students : [];
@@ -124,21 +161,29 @@ function getNodeData(
             const pBnccSkills = Array.isArray(p.bnccSkillIds) ? p.bnccSkillIds : [];
             const pContents = Array.isArray(p.contentIds) ? p.contentIds : [];
 
+            if (rootClassId && rootClassId !== "all" && pClasses.length > 0 && !pClasses.includes(rootClassId)) {
+                return false;
+            }
+
             // Check student/class context: either student is directly assigned or student's class is assigned
             const studentMatch = studentId && studentId !== "all"
-                ? (pStudents.includes(studentId) || (classId && classId !== "all" && pClasses.includes(classId)))
+                ? (
+                    pStudents.includes(studentId) ||
+                    (classId && classId !== "all" && pClasses.includes(classId)) ||
+                    (rootClassId && rootClassId !== "all" && pClasses.includes(rootClassId))
+                )
                 : true;
-            const classMatch = classId && classId !== "all" ? pClasses.includes(classId) : true;
+            const classMatch = classId && classId !== "all"
+                ? (pClasses.length === 0 || pClasses.includes(classId))
+                : true;
 
-            if (!studentMatch && !classMatch) return false;
+            if (!studentMatch || !classMatch) return false;
 
-            const isMatch = (pBnccSkills.includes(n.id) ||
-                pContents.includes(n.id) ||
-                (n.libraryItemId && pBnccSkills.includes(n.libraryItemId)));
+            const matchesSkill = pBnccSkills.some(id => typeof id === "string" && keys.has(id.trim().toLowerCase()));
+            if (matchesSkill) return true;
 
-            if (isMatch) return true;
-
-            return false;
+            const matchesContent = pContents.some(id => typeof id === "string" && keys.has(id.trim().toLowerCase()));
+            return matchesContent;
         });
 
         if (inThisNode) return true;
@@ -150,17 +195,38 @@ function getNodeData(
         return false;
     };
 
-    isTrabalhado = checkInProject(node);
+    let isTrabalhado = checkInProject(node, nodeKeys);
 
-    // 2. Get direct assessment for this student and this node filtered by semester and year
+    // 2. Get direct assessment for this student/class/project and this node filtered by semester and year
     const filteredAssessments = (assessments || []).filter(a =>
         a && matchesPeriod(a.period, a.createdAt, selectedYear)
     );
 
-    const studentAssessments = filteredAssessments.filter(a =>
-        a.knowledgeNodeId === node.id &&
-        (studentId === "all" ? true : (a.studentId === studentId || (a.scope === "class" && a.classId === classId)))
-    );
+    const studentAssessments = filteredAssessments.filter(a => {
+        if (!a.knowledgeNodeId || !nodeKeys.has(a.knowledgeNodeId.trim().toLowerCase())) {
+            return false;
+        }
+        if (selectedProjectId !== "all") {
+            if (a.projectId) {
+                if (a.projectId !== selectedProjectId) return false;
+            } else if (!isTrabalhado) {
+                return false;
+            }
+        }
+        if (studentId !== "all") {
+            return a.studentId === studentId || (a.scope === "class" && a.classId === classId);
+        }
+        if (classId !== "all") {
+            return a.classId === classId || Boolean(a.studentId && studentClassMap.get(a.studentId) === classId);
+        }
+        if (rootClassId && rootClassId !== "all") {
+            if (a.classId) return a.classId === rootClassId;
+            if (a.studentId && studentClassMap.has(a.studentId)) {
+                return studentClassMap.get(a.studentId) === rootClassId;
+            }
+        }
+        return true;
+    });
 
     // Sort by date descending
     const latestRating = studentAssessments.length > 0
@@ -177,7 +243,19 @@ function getNodeData(
 
     if (node.children && node.children.length > 0) {
         node.children.forEach(child => {
-            const cData = getNodeData(child, assessments, projects, studentId, classId, selectedProjectId, libraryItems, selectedYear);
+            const cData = getNodeData(
+                child,
+                assessments,
+                projects,
+                studentId,
+                classId,
+                selectedProjectId,
+                libraryItems,
+                selectedYear,
+                lookup,
+                studentClassMap,
+                rootClassId
+            );
             childPoints += cData.points;
             childMaxPoints += cData.maxPoints;
             if (cData.sat > 0) childSats.push(cData.sat);
@@ -192,12 +270,9 @@ function getNodeData(
         return { points: directPoints, maxPoints: 5, sat: directSat, isTrabalhado };
     }
 
-    // L1/L2: Macro/Mesclado
-    // Higher levels usually don't have direct assessments in this flow,
-    // they reflect the progress of their children.
-    // We'll return average saturation of children for visual density.
+    // L1/L2/L3: Macro/Mesclado/Micro
     const avgSat = childSats.length > 0 ? childSats.reduce((a, b) => a + b, 0) / childSats.length : 0;
-    return { points: directPoints + childPoints, maxPoints: 5 + childMaxPoints, sat: Math.ceil(avgSat), isTrabalhado };
+    return { points: directPoints + childPoints, maxPoints: 5 + childMaxPoints, sat: Math.max(directSat, Math.ceil(avgSat)), isTrabalhado };
 }
 
 export function RadialMatrix({
@@ -261,6 +336,15 @@ export function RadialMatrix({
 
     const nodesToRender = drilledNodeId && data.length === 1 && data[0].children ? data[0].children : data;
 
+    const libraryLookup = useMemo(() => buildLibraryLookup(libraryItems || []), [libraryItems]);
+    const studentClassMap = useMemo(() => {
+        const m = new Map<string, string>();
+        for (const s of students || []) {
+            if (s && s.id && s.classId) m.set(s.id, s.classId);
+        }
+        return m;
+    }, [students]);
+
     // Total geometric "leaves" at the edge of the circle
     const totalLeaves = useMemo(() => {
         const total = nodesToRender.reduce((acc, node) => acc + countLeavesForRender(node, 0, maxDepth), 0);
@@ -277,7 +361,8 @@ export function RadialMatrix({
         parentAngleSpan?: number,
         studentId?: string,
         classId?: string,
-        projectId?: string
+        projectId?: string,
+        currentRootClassId?: string
     ) => {
         let currentStartAngle = startAngle;
         const elements: React.ReactNode[] = [];
@@ -314,10 +399,26 @@ export function RadialMatrix({
                 baseColor = BASE_COLORS[(parentIndexOffset + idx) % BASE_COLORS.length];
             }
 
+            const effectiveRootClassId = depth === 0
+                ? (node.classId || (drilledNodeId ? data[0]?.classId : undefined))
+                : currentRootClassId;
+
             const isViewingEvaluation = (studentId && studentId !== "all") || (classId && classId !== "all") || (projectId && projectId !== "all");
 
             const nodeData = isViewingEvaluation
-                ? getNodeData(node, assessments, projects, studentId || "all", classId || "all", projectId || "all", libraryItems || [], selectedYear)
+                ? getNodeData(
+                    node,
+                    assessments,
+                    projects,
+                    studentId || "all",
+                    classId || "all",
+                    projectId || "all",
+                    libraryItems || [],
+                    selectedYear,
+                    libraryLookup,
+                    studentClassMap,
+                    effectiveRootClassId
+                )
                 : { points: 0, maxPoints: 0, sat: 0, isTrabalhado: false };
             const satLevel = nodeData.sat;
             const isTrabalhado = nodeData.isTrabalhado;
@@ -334,8 +435,8 @@ export function RadialMatrix({
                 if (satLevel === 0) {
                     fillColor = isTrabalhado ? "url(#diagonalHatch)" : "white";
                     opacity = 1;
-                    strokeColor = baseColor;
-                    strokeWidth = "2";
+                    strokeColor = isTrabalhado || !projectId || projectId === "all" ? baseColor : "#e2e8f0";
+                    strokeWidth = isTrabalhado ? "2" : (projectId && projectId !== "all" ? "1" : "1.5");
                 } else if (satLevel === 1) {
                     opacity = 0.35;
                 } else if (satLevel === 2) {
@@ -379,7 +480,9 @@ export function RadialMatrix({
                             <p className="font-semibold text-sm">{node.name}</p>
                             {node.description && <p className="text-xs text-slate-500 line-clamp-2 mt-1">{node.description}</p>}
                             <p className="text-[10px] text-slate-400 mt-2 uppercase tracking-wide">
-                                Nível: {node.level === 'macro' ? '1' : node.level === 'mesclado' ? '2' : node.level === 'micro' ? '3' : '4'} • Dê 2 cliques para Focar
+                                Nível: {node.level === 'macro' ? '1' : node.level === 'mesclado' ? '2' : node.level === 'micro' ? '3' : '4'}
+                                {isViewingEvaluation && satLevel > 0 ? " • Avaliado" : (isViewingEvaluation && isTrabalhado ? " • Trabalhado no projeto" : "")}
+                                {" "}• Dê 2 cliques para Focar
                             </p>
                         </TooltipContent>
                     </Tooltip>
@@ -387,7 +490,7 @@ export function RadialMatrix({
             );
 
             if (node.children && node.children.length > 0 && depth < maxDepth - 1) {
-                const childElements = renderArcs(node.children, currentStartAngle, depth + 1, baseColor, parentIndexOffset + idx, angleSpan, studentId, classId, projectId);
+                const childElements = renderArcs(node.children, currentStartAngle, depth + 1, baseColor, parentIndexOffset + idx, angleSpan, studentId, classId, projectId, effectiveRootClassId);
                 elements.push(...childElements);
             }
 
@@ -404,8 +507,9 @@ export function RadialMatrix({
         <div className="relative flex justify-center items-center py-4 select-none w-full h-full">
             <svg viewBox={`0 0 ${size} ${size}`} className="max-w-full max-h-full h-auto" preserveAspectRatio="xMidYMid meet">
                 <defs>
-                    <pattern id="diagonalHatch" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45 2 2)">
-                        <path d="M -1,2 l 6,0" stroke="#94a3b8" strokeWidth="1" />
+                    <pattern id="diagonalHatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45 3 3)">
+                        <rect width="6" height="6" fill="#e2e8f0" fillOpacity="0.55" />
+                        <path d="M -1,3 l 8,0" stroke="#475569" strokeWidth="1.5" />
                     </pattern>
                 </defs>
 

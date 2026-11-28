@@ -101,8 +101,15 @@ export function MosaicContainer() {
         ? (isTeacher ? students.filter(s => teacherClasses.some(c => c.id === s.classId)) : students)
         : students.filter(s => s.classId === selectedClassId);
 
-    // Filtering logic for the tree itself based on class
+    // Filtering logic for the tree itself based on class and selected project
     // We prioritize the student's class if a specific student is selected
+    const selectedProjectObj = selectedProjectId !== "all"
+        ? projects.find(p => p.id === selectedProjectId)
+        : undefined;
+    const selectedProjectClassIds = selectedProjectObj && Array.isArray(selectedProjectObj.classes)
+        ? selectedProjectObj.classes.filter(Boolean)
+        : [];
+
     const filteredTreeData = currentData.filter(node => {
         let activeClassId = selectedClassId;
 
@@ -114,20 +121,24 @@ export function MosaicContainer() {
         }
 
         const periodMatch = !node.period || node.period === "all" || matchesPeriod(node.period, null, selectedYear);
-        
+
         if (!periodMatch) return false;
 
-        if (activeClassId === "all") {
-            return true;
+        if (activeClassId !== "all") {
+            const hasSpecificNodes = currentData.some(n => n.classId === activeClassId);
+            return hasSpecificNodes
+                ? node.classId === activeClassId
+                : (!node.classId || node.classId === "all");
         }
 
-        const hasSpecificNodes = currentData.some(n => n.classId === activeClassId);
-
-        if (hasSpecificNodes) {
-            return node.classId === activeClassId;
-        } else {
-            return !node.classId || node.classId === "all";
+        if (selectedProjectClassIds.length > 0) {
+            const hasProjectClassNodes = currentData.some(n => n.classId && selectedProjectClassIds.includes(n.classId));
+            return hasProjectClassNodes
+                ? Boolean(node.classId && selectedProjectClassIds.includes(node.classId))
+                : (!node.classId || node.classId === "all");
         }
+
+        return true;
     });
 
     // If drilled down, we only render the drilled node as the root.
@@ -264,7 +275,14 @@ export function MosaicContainer() {
                     </Select>
 
                     {/* Filter: Projeto */}
-                    <Select value={selectedProjectId} onValueChange={setSelectedProjectId}>
+                    <Select
+                        value={selectedProjectId}
+                        onValueChange={(v) => {
+                            setSelectedProjectId(v);
+                            setDrilledNode(null);
+                            setSelectedNode(null);
+                        }}
+                    >
                         <SelectTrigger className={selectTriggerClass}>
                             <SelectValue placeholder="Todos os Projetos" />
                         </SelectTrigger>
