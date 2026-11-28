@@ -28,6 +28,7 @@ import { ScheduleItem } from "@/types/schedule";
 import { getSchedules } from "@/services/schedule.service";
 import { getKnowledgeTrees } from "@/services/knowledge.service";
 import { matchesPeriod } from "@/lib/filter-utils";
+import { filterTreeRootsForStudent } from "@/lib/curriculum-report";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Node Resolvers
@@ -164,11 +165,19 @@ function ReportCard({
     period?: string | null;
 }) {
     const [skillsTree, setSkillsTree] = useState<any[]>([]);
-        const [contentsTree, setContentsTree] = useState<any[]>([]);
-        useEffect(() => {
-            getKnowledgeTrees('skill').then(setSkillsTree);
-            getKnowledgeTrees('content').then(setContentsTree);
-            }, []);
+    const [contentsTree, setContentsTree] = useState<any[]>([]);
+    const [isLoadingTrees, setIsLoadingTrees] = useState(true);
+    const [isLoadingLibrary, setIsLoadingLibrary] = useState(true);
+    useEffect(() => {
+        setIsLoadingTrees(true);
+        Promise.all([getKnowledgeTrees("skill"), getKnowledgeTrees("content")])
+            .then(([sTree, cTree]) => {
+                setSkillsTree(Array.isArray(sTree) ? sTree : []);
+                setContentsTree(Array.isArray(cTree) ? cTree : []);
+            })
+            .catch(console.error)
+            .finally(() => setIsLoadingTrees(false));
+    }, []);
     const [assessments, setAssessments] = useState<Assessment[]>([]);
     const [isLoadingAssessments, setIsLoadingAssessments] = useState(true);
     const [schedule, setSchedule] = useState<ScheduleItem[]>([]);
@@ -253,22 +262,30 @@ function ReportCard({
         }
     }
 
-    async function getListaBNCC(){
-        await getListBncc().then(setLibraryItems);
+    async function getListaBNCC() {
+        setIsLoadingLibrary(true);
+        try {
+            const items = await getListBncc();
+            setLibraryItems(Array.isArray(items) ? items : []);
+        } catch (error) {
+            console.error("Erro ao buscar biblioteca:", error);
+        } finally {
+            setIsLoadingLibrary(false);
+        }
     }
 
     const student = students.find(s => s.id === studentId);
-    if (!student) {
-        return <div className="text-center py-20 text-slate-400">Aluno não encontrado.</div>;
-    }
-
-    if (isLoadingClasses || isLoadingStudents || isLoadingProjects || isLoadingPortfolio || isLoadingSchedules || isLoadingAssessments) {
+    if (isLoadingClasses || isLoadingStudents || isLoadingProjects || isLoadingPortfolio || isLoadingSchedules || isLoadingAssessments || isLoadingTrees || isLoadingLibrary) {
         return (
             <div className="flex items-center justify-center p-12 min-h-screen">
                 <Loader2 className="w-8 h-8 text-slate-400 animate-spin mr-3" />
                 <span className="text-slate-500 font-medium">Carregando dados...</span>
             </div>
         );
+    }
+
+    if (!student) {
+        return <div className="text-center py-20 text-slate-400">Aluno não encontrado.</div>;
     }
     const cls = classes.find(c => c.id === student.classId);
 
@@ -432,7 +449,7 @@ function ReportCard({
                     <div className="border border-slate-100 rounded-3xl p-8 print:p-0 bg-white flex justify-center items-center print:border-none print:shadow-none min-h-[600px] print:min-h-0 print:flex-1 shadow-sm">
                         <div className="w-full h-full flex items-center justify-center print:scale-90">
                             <RadialMatrix
-                                data={skillsTree}
+                                data={filterTreeRootsForStudent(skillsTree, student.classId, effYear)}
                                 treeType="skill"
                                 assessments={relevantAssessments}
                                 projects={studentProjects}
@@ -440,6 +457,7 @@ function ReportCard({
                                 selectedProjectId={"all"}
                                 selectedStudentId={student.id}
                                 selectedClassId={student.classId}
+                                selectedYear={effYear}
                                 libraryItems={libraryItems}
                             />
                         </div>
@@ -455,7 +473,7 @@ function ReportCard({
                     <div className="border border-slate-100 rounded-3xl p-8 print:p-0 bg-white flex justify-center items-center print:border-none print:shadow-none min-h-[600px] print:min-h-0 print:flex-1 shadow-sm">
                         <div className="w-full h-full flex items-center justify-center print:scale-90">
                             <RadialMatrix
-                                data={contentsTree}
+                                data={filterTreeRootsForStudent(contentsTree, student.classId, effYear)}
                                 treeType="content"
                                 assessments={relevantAssessments}
                                 projects={studentProjects}
@@ -463,6 +481,7 @@ function ReportCard({
                                 selectedProjectId={"all"}
                                 selectedStudentId={student.id}
                                 selectedClassId={student.classId}
+                                selectedYear={effYear}
                                 libraryItems={libraryItems}
                             />
                         </div>
@@ -562,7 +581,15 @@ function ReportCard({
                         <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Desenvolvimento de Habilidades e Competências (por Áreas BNCC)</h2>
                     </div>
                     <div className="print:shadow-none print:border-none w-full min-w-0 overflow-hidden">
-                        <SkillsChart student={student} filter="bncc" period={period || "all"} />
+                        <SkillsChart
+                            student={student}
+                            filter="bncc"
+                            period={period || "all"}
+                            libraryItems={libraryItems}
+                            assessments={assessments}
+                            skillsTree={skillsTree}
+                            contentsTree={contentsTree}
+                        />
                     </div>
                 </section>
 
@@ -573,7 +600,15 @@ function ReportCard({
                         <h2 className="text-xl font-bold text-slate-800">Trilha de Habilidades e Competências (BNCC)</h2>
                     </div>
                     <div className="print:shadow-none print:border-none w-full min-w-0 overflow-hidden">
-                        <MilestoneReport student={student} filter="bncc" period={period || "all"} />
+                        <MilestoneReport
+                            student={student}
+                            filter="bncc"
+                            period={period || "all"}
+                            libraryItems={libraryItems}
+                            assessments={assessments}
+                            skillsTree={skillsTree}
+                            contentsTree={contentsTree}
+                        />
                     </div>
                 </section>
 
@@ -584,7 +619,15 @@ function ReportCard({
                         <h2 className="text-2xl font-bold text-slate-800 tracking-tight">Desenvolvimento de Habilidades e Competências (por Áreas IBIRÁ)</h2>
                     </div>
                     <div className="print:shadow-none print:border-none w-full min-w-0 overflow-hidden">
-                        <SkillsChart student={student} filter="ibira" period={period || "all"} />
+                        <SkillsChart
+                            student={student}
+                            filter="ibira"
+                            period={period || "all"}
+                            libraryItems={libraryItems}
+                            assessments={assessments}
+                            skillsTree={skillsTree}
+                            contentsTree={contentsTree}
+                        />
                     </div>
                 </section>
 
@@ -595,7 +638,15 @@ function ReportCard({
                         <h2 className="text-xl font-bold text-slate-800">Trilha de Habilidades e Competências (IBIRÁ)</h2>
                     </div>
                     <div className="print:shadow-none print:border-none w-full min-w-0 overflow-hidden">
-                        <MilestoneReport student={student} filter="ibira" period={period || "all"} />
+                        <MilestoneReport
+                            student={student}
+                            filter="ibira"
+                            period={period || "all"}
+                            libraryItems={libraryItems}
+                            assessments={assessments}
+                            skillsTree={skillsTree}
+                            contentsTree={contentsTree}
+                        />
                     </div>
                 </section>
 

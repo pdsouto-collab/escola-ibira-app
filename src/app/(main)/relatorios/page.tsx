@@ -9,7 +9,13 @@ import { MilestoneReport } from "@/components/reports/milestone-report";
 import { DailyLogReport } from "@/components/reports/daily-log-report";
 import { PortfolioReport } from "@/components/reports/portfolio-report";
 import { SkillsChart } from "@/components/reports/skills-chart";
-import { User, Loader2, ArrowLeft, Users, Home, RotateCcw } from "lucide-react";
+import { User, Loader2, ArrowLeft, Users, Home, RotateCcw, RefreshCw } from "lucide-react";
+import { LibraryItem } from "@/types/library-item";
+import { Assessment } from "@/types/assessment";
+import { KnowledgeNode } from "@/types/knowledge-node";
+import { getListBncc } from "@/services/bncc.service";
+import { AssessmentService } from "@/services/assessment.service";
+import { getKnowledgeTrees } from "@/services/knowledge.service";
 import { BulkPortfolioDialog } from "@/components/portfolio/bulk-portfolio-dialog";
 import { DailyLogDialog } from "@/components/agenda/daily-log-dialog";
 import { parseISO } from "date-fns";
@@ -32,6 +38,11 @@ import Link from "next/link";
 export default function ReportsPage() {
     const [students, setStudents] = useState<Student[]>([]);
     const [classes, setClasses] = useState<SchoolClass[]>([]);
+    const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
+    const [assessments, setAssessments] = useState<Assessment[]>([]);
+    const [skillsTree, setSkillsTree] = useState<KnowledgeNode[]>([]);
+    const [contentsTree, setContentsTree] = useState<KnowledgeNode[]>([]);
+    const [isRefreshingCurriculum, setIsRefreshingCurriculum] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const { data: session } = useSession();
     const currentUser = session?.user as any;
@@ -64,10 +75,33 @@ export default function ReportsPage() {
         }
     }
 
+    async function fetchCurriculumData() {
+        try {
+            const [bnccData, assessmentsData, sTree, cTree] = await Promise.all([
+                getListBncc(),
+                AssessmentService.getAll(),
+                getKnowledgeTrees("skill"),
+                getKnowledgeTrees("content"),
+            ]);
+            setLibraryItems(Array.isArray(bnccData) ? bnccData : []);
+            setAssessments(Array.isArray(assessmentsData) ? assessmentsData : []);
+            setSkillsTree(Array.isArray(sTree) ? sTree : []);
+            setContentsTree(Array.isArray(cTree) ? cTree : []);
+        } catch (error) {
+            console.error("Erro ao buscar dados curriculares dos relatórios:", error);
+        }
+    }
+
+    async function refreshCurriculumData() {
+        setIsRefreshingCurriculum(true);
+        await fetchCurriculumData();
+        setIsRefreshingCurriculum(false);
+    }
+
     useEffect(() => {
         const loadData = async () => {
             setIsLoading(true);
-            await Promise.all([fetchClasses(), fetchStudents()]);
+            await Promise.all([fetchClasses(), fetchStudents(), fetchCurriculumData()]);
             setIsLoading(false);
         };
         loadData();
@@ -171,7 +205,7 @@ export default function ReportsPage() {
                     <div className="flex items-center gap-2">
 
                         <Select value={selectedYear} onValueChange={setSelectedYear}>
-                            <SelectTrigger className="w-[110px] bg-white border-slate-200">
+                            <SelectTrigger className="w-[140px] bg-white border-slate-200">
                                 <SelectValue placeholder="Ano" />
                             </SelectTrigger>
                             <SelectContent>
@@ -181,6 +215,18 @@ export default function ReportsPage() {
                                 ))}
                             </SelectContent>
                         </Select>
+
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={refreshCurriculumData}
+                            disabled={isRefreshingCurriculum}
+                            className="h-10 text-xs font-semibold text-slate-600 bg-white border-slate-200 hover:bg-slate-50 gap-1.5"
+                            title="Atualizar dados dos relatórios"
+                        >
+                            <RefreshCw className={cn("w-3.5 h-3.5 text-slate-500", isRefreshingCurriculum && "animate-spin")} />
+                            Atualizar
+                        </Button>
                     </div>
 
                     {/* Student Selector - Hide if only one student visible */}
@@ -307,7 +353,15 @@ export default function ReportsPage() {
                                 </h2>
                                 <p className="text-slate-500 mb-6">Comparativo entre o currículo proposto e o nível de consolidação da criança.</p>
                                 {selectedStudent ? (
-                                    <SkillsChart student={selectedStudent} filter="bncc" year={selectedYear} />
+                                    <SkillsChart
+                                        student={selectedStudent}
+                                        filter="bncc"
+                                        year={selectedYear}
+                                        libraryItems={libraryItems}
+                                        assessments={assessments}
+                                        skillsTree={skillsTree}
+                                        contentsTree={contentsTree}
+                                    />
                                 ) : (
                                     <div className="text-center py-12 text-slate-400">Selecione um aluno para visualizar</div>
                                 )}
@@ -320,7 +374,15 @@ export default function ReportsPage() {
                                     Trilha de Habilidades e Competências (BNCC)
                                 </h2>
                                 {selectedStudent ? (
-                                    <MilestoneReport student={selectedStudent} filter="bncc" year={selectedYear} />
+                                    <MilestoneReport
+                                        student={selectedStudent}
+                                        filter="bncc"
+                                        year={selectedYear}
+                                        libraryItems={libraryItems}
+                                        assessments={assessments}
+                                        skillsTree={skillsTree}
+                                        contentsTree={contentsTree}
+                                    />
                                 ) : (
                                     <div className="text-center py-12 text-slate-400">Selecione um aluno para visualizar</div>
                                 )}
@@ -339,7 +401,15 @@ export default function ReportsPage() {
                                 </h2>
                                 <p className="text-slate-500 mb-6">Comparativo entre as habilidades e competências Ibirá propostas e o nível de consolidação da criança.</p>
                                 {selectedStudent ? (
-                                    <SkillsChart student={selectedStudent} filter="ibira" year={selectedYear} />
+                                    <SkillsChart
+                                        student={selectedStudent}
+                                        filter="ibira"
+                                        year={selectedYear}
+                                        libraryItems={libraryItems}
+                                        assessments={assessments}
+                                        skillsTree={skillsTree}
+                                        contentsTree={contentsTree}
+                                    />
                                 ) : (
                                     <div className="text-center py-12 text-slate-400">Selecione um aluno para visualizar</div>
                                 )}
@@ -352,7 +422,15 @@ export default function ReportsPage() {
                                     Trilha de Habilidades e Competências (IBIRÁ)
                                 </h2>
                                 {selectedStudent ? (
-                                    <MilestoneReport student={selectedStudent} filter="ibira" year={selectedYear} />
+                                    <MilestoneReport
+                                        student={selectedStudent}
+                                        filter="ibira"
+                                        year={selectedYear}
+                                        libraryItems={libraryItems}
+                                        assessments={assessments}
+                                        skillsTree={skillsTree}
+                                        contentsTree={contentsTree}
+                                    />
                                 ) : (
                                     <div className="text-center py-12 text-slate-400">Selecione um aluno para visualizar</div>
                                 )}
