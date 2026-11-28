@@ -153,8 +153,8 @@ function getNodeData(
     isTrabalhado = checkInProject(node);
 
     // 2. Get direct assessment for this student and this node filtered by semester and year
-    const filteredAssessments = assessments.filter(a =>
-        matchesPeriod(a.period, a.createdAt, selectedYear)
+    const filteredAssessments = (assessments || []).filter(a =>
+        a && matchesPeriod(a.period, a.createdAt, selectedYear)
     );
 
     const studentAssessments = filteredAssessments.filter(a =>
@@ -164,7 +164,7 @@ function getNodeData(
 
     // Sort by date descending
     const latestRating = studentAssessments.length > 0
-        ? [...studentAssessments].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0].rating
+        ? [...studentAssessments].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())[0].rating
         : undefined;
 
     const directPoints = getPoints(latestRating);
@@ -349,7 +349,8 @@ export function RadialMatrix({
             }
 
             const rGap = stackRadially && nodes.length > 1 ? 1 : 0;
-            const pathData = describeArc(center, center, innerR + rGap, outerR - rGap, currentStartAngle + gap / 2, endAngle - gap / 2);
+            const actualGap = angleSpan > gap ? gap : 0;
+            const pathData = describeArc(center, center, innerR + rGap, outerR - rGap, currentStartAngle + actualGap / 2, endAngle - actualGap / 2);
 
             elements.push(
                 <TooltipProvider key={node.id} delayDuration={300}>
@@ -445,7 +446,7 @@ export function RadialMatrix({
                         dominantBaseline="middle"
                         className="text-xs font-bold tracking-widest fill-slate-700 leading-tight"
                     >
-                        <tspan x={center} dy={drilledNodeId ? "-0.5em" : "0"}>{drilledNodeId && data.length > 0 ? (data[0].name.length > 15 ? data[0].name.slice(0, 15) + '...' : data[0].name) : "TRILHA"}</tspan>
+                        <tspan x={center} dy={drilledNodeId ? "-0.5em" : "0"}>{drilledNodeId && data.length > 0 ? ((data[0]?.name || "").length > 15 ? (data[0]?.name || "").slice(0, 15) + '...' : (data[0]?.name || "")) : "TRILHA"}</tspan>
                         {drilledNodeId && (
                             <tspan x={center} dy="1.5em">(Voltar)</tspan>
                         )}

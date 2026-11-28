@@ -37,6 +37,8 @@ export function MosaicContainer() {
     const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
     const [isPageLoading, setIsPageLoading] = useState(true);
     const [projects, setProjects] = useState<Project[]>([]);
+    const [students, setStudents] = useState<Student[]>([]);
+    const [isLoadingStudents, setIsLoadingStudents] = useState(true);
 
     // Core State
     const [activeTab, setActiveTab] = useState<"skill" | "content">("skill");
@@ -45,7 +47,6 @@ export function MosaicContainer() {
     const [selectedNode, setSelectedNode] = useState<KnowledgeNode | null>(null);
     const [drilledNode, setDrilledNode] = useState<KnowledgeNode | null>(null);
 
-    // Filter States
     // Filter States
     const [selectedClassId, setSelectedClassId] = useState<string>("all");
     const [selectedProjectId, setSelectedProjectId] = useState<string>("all");
@@ -60,12 +61,13 @@ export function MosaicContainer() {
 
     // Active and completed projects only, and apply class/year filters
     const filteredProjects = projects.filter(p => {
+        if (!p) return false;
         if (p.status !== 'active' && p.status !== 'completed') return false;
 
         let activeClassId = selectedClassId;
         if (selectedStudentId !== "all") {
             const student = students.find(s => s.id === selectedStudentId);
-            if (student) {
+            if (student && student.classId) {
                 activeClassId = student.classId;
             }
         }
@@ -87,9 +89,6 @@ export function MosaicContainer() {
         return true;
     });
 
-    const [students, setStudents] = useState<Student[]>([]);
-    const [isLoadingStudents, setIsLoadingStudents] = useState(true);
-
     const isTeacher = currentUser?.role === "teacher";
     const teacherClasses = isTeacher
         ? classes.filter(c => c.teacherId === currentUser?.id || c.assistantId === currentUser?.id || currentUser?.assignedClassIds?.includes(c.id))
@@ -109,7 +108,7 @@ export function MosaicContainer() {
 
         if (selectedStudentId !== "all") {
             const student = students.find(s => s.id === selectedStudentId);
-            if (student) {
+            if (student && student.classId) {
                 activeClassId = student.classId;
             }
         }
@@ -138,7 +137,7 @@ export function MosaicContainer() {
         setIsLoadingStudents(true);
         try {
             const data = await getStudents();
-            setStudents(data);
+            setStudents(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Erro ao carregar alunos", error);
         } finally {
@@ -150,7 +149,7 @@ export function MosaicContainer() {
         setIsLoadingClasses(true);
         try {
             const data = await getClasses();
-            setClasses(data);
+            setClasses(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Erro ao carregar turmas", error);
         } finally {
@@ -171,14 +170,14 @@ export function MosaicContainer() {
                     getKnowledgeTrees('skill'),
                     getKnowledgeTrees('content')
                 ]);
-                if (projectsData) {
+                if (Array.isArray(projectsData)) {
                     setProjects(projectsData);
                 }
-                if (assessmentsData) {
+                if (Array.isArray(assessmentsData)) {
                     setAssessments(assessmentsData);
                 }
-                if (sTree) setSkillsTree(sTree);
-                if (cTree) setContentsTree(cTree);
+                if (Array.isArray(sTree)) setSkillsTree(sTree);
+                if (Array.isArray(cTree)) setContentsTree(cTree);
             } catch (error) {
                 console.error("Erro ao carregar dados do mosaico", error);
             } finally {
@@ -190,7 +189,7 @@ export function MosaicContainer() {
 
     async function getListaBNCC() {
         const items = await getListBncc();
-        setLibraryItems(items);
+        setLibraryItems(Array.isArray(items) ? items : []);
         return items;
     }
 
