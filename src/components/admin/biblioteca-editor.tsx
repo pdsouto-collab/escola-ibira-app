@@ -52,6 +52,7 @@ export function BibliotecaEditor() {
         description: "",
         subGroup: "",
         grade: "all" as any,
+        tagsText: "",
         isCustomGroup: false
     });
 
@@ -79,6 +80,7 @@ export function BibliotecaEditor() {
                 description: item.description,
                 subGroup: item.subGroup,
                 grade: item.grade || "all",
+                tagsText: (item.tags || []).join(" "),
                 isCustomGroup: false
             });
         } else {
@@ -89,10 +91,20 @@ export function BibliotecaEditor() {
                 description: "",
                 subGroup: existingGroups[0] || "",
                 grade: selectedGrade === "all" ? "all" : selectedGrade as any,
+                tagsText: "",
                 isCustomGroup: false
             });
         }
         setIsDialogOpen(true);
+    };
+
+    const parseTagsInput = (raw: string): string[] => {
+        const tokens = raw
+            .split(/[\s,;]+/)
+            .map(t => t.trim())
+            .filter(Boolean)
+            .map(t => (t.startsWith("#") ? t : `#${t}`));
+        return Array.from(new Set(tokens));
     };
 
     const handleSave = async () => {
@@ -100,6 +112,7 @@ export function BibliotecaEditor() {
         if (!formData.name.trim() || !formData.description.trim() || !formData.subGroup.trim()) return;
 
         setLoading(true);
+        const parsedTags = parseTagsInput(formData.tagsText);
 
         try {
 
@@ -111,6 +124,7 @@ export function BibliotecaEditor() {
                     description: formData.description,
                     subGroup: formData.subGroup,
                     grade: formData.grade,
+                    tags: parsedTags,
                     isBNCC: editingItem.isBNCC // Preserva o status original da BNCC
                 });
             } else {
@@ -121,6 +135,7 @@ export function BibliotecaEditor() {
                     description: formData.description,
                     subGroup: formData.subGroup,
                     grade: formData.grade,
+                    tags: parsedTags,
                     isBNCC: false // Custom items are never BNCC
                 });
             }
@@ -242,7 +257,8 @@ export function BibliotecaEditor() {
         const matchesSearch = item.name.toLowerCase().includes(query) ||
             item.description.toLowerCase().includes(query) ||
             item.subGroup.toLowerCase().includes(query) ||
-            (item.code && item.code.toLowerCase().includes(query));
+            (item.code && item.code.toLowerCase().includes(query)) ||
+            (item.tags && item.tags.some(t => t.toLowerCase().includes(query)));
 
         return matchesTab && matchesGrade && matchesSearch;
     });
@@ -380,7 +396,7 @@ export function BibliotecaEditor() {
                                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                         {groupedItems[group].map(item => (
                                             <div key={item.id} className="bg-slate-50 border border-slate-200 text-left p-5 rounded-xl hover:border-slate-300 transition-colors relative group flex flex-col h-full">
-                                                <div className="flex justify-between items-start mb-3">
+                                                <div className="flex justify-between items-start mb-2">
                                                     {item.isBNCC ? (
                                                         <Badge variant="secondary" className="bg-blue-100 text-blue-700 border-blue-200 uppercase text-[10px] tracking-wider">
                                                             Oficial BNCC
@@ -402,6 +418,25 @@ export function BibliotecaEditor() {
                                                         )}
                                                     </div>
                                                 </div>
+
+                                                {item.tags && item.tags.length > 0 && (
+                                                    <div className="flex flex-wrap gap-1.5 mb-2.5">
+                                                        {item.tags.map((tag, tagIdx) => (
+                                                            <button
+                                                                key={`${item.id}-tag-${tagIdx}`}
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setSearchQuery(tag);
+                                                                }}
+                                                                className="bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 text-[10px] font-semibold px-2 py-0.5 rounded-full cursor-pointer transition-colors"
+                                                                title={`Filtrar por ${tag}`}
+                                                            >
+                                                                {tag}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                )}
 
                                                 <div className="flex-1">
                                                     {item.code && (
@@ -572,6 +607,14 @@ export function BibliotecaEditor() {
                             {editingItem?.isBNCC && (
                                 <p className="text-xs text-amber-600 mt-1">Você só pode alterar o grupo de um item oficial da BNCC.</p>
                             )}
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-xs font-semibold text-slate-500 uppercase tracking-widest">Hashtags (Tags de Convergência)</label>
+                            <Input
+                                placeholder="Ex: #Água #PesquisaEDados"
+                                value={formData.tagsText}
+                                onChange={(e) => setFormData({ ...formData, tagsText: e.target.value })}
+                            />
                         </div>
                     </div>
                     <DialogFooter>

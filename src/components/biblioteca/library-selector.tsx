@@ -67,10 +67,12 @@ export function LibrarySelector({ selectedIds = [], onSelect, typeFilter = "all"
         if (showOnlySelected && !currentSelection.includes(item.id)) return false;
 
         const matchesGrade = (selectedGrade === "all" || item.grade === selectedGrade || item.subGroup === selectedGrade || item.grade === "all");
+        const query = searchTerm.toLowerCase();
         const matchesSearch = (searchTerm === "" ||
-            item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            (item.code && item.code.toLowerCase().includes(searchTerm.toLowerCase())) ||
-            item.description.toLowerCase().includes(searchTerm.toLowerCase())
+            item.name.toLowerCase().includes(query) ||
+            (item.code && item.code.toLowerCase().includes(query)) ||
+            item.description.toLowerCase().includes(query) ||
+            (item.tags && item.tags.some((t: string) => t.toLowerCase().includes(query)))
         );
 
         return matchesGrade && matchesSearch;
@@ -271,7 +273,7 @@ function LibraryItemCard({ item, isSelected, onClick }: { item: any, isSelected:
                     {item.isBNCC ? (
                         <Badge variant="secondary" className="bg-blue-50 text-blue-700 border-blue-200 uppercase text-[10px] tracking-wider">BNCC</Badge>
                     ) : (
-                        <Badge variant="secondary" className="bg-purple-50 text-purple-700 border-purple-200 uppercase text-[10px] tracking-wider">Escola</Badge>
+                        <Badge variant="secondary" className="bg-green-100 text-green-700 border-green-200 uppercase text-[10px] tracking-wider">Ibirá</Badge>
                     )}
                     {item.code && <span className="text-xs font-mono font-bold text-slate-400">{item.code}</span>}
                 </div>
@@ -282,6 +284,19 @@ function LibraryItemCard({ item, isSelected, onClick }: { item: any, isSelected:
                     {isSelected && <Check className="w-3 h-3 text-white" />}
                 </div>
             </div>
+
+            {item.tags && item.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1 mb-2">
+                    {item.tags.map((tag: string, tagIdx: number) => (
+                        <span
+                            key={`${item.id}-sel-tag-${tagIdx}`}
+                            className="bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                        >
+                            {tag}
+                        </span>
+                    ))}
+                </div>
+            )}
 
             <h4 className="text-sm font-bold text-slate-800 leading-snug mb-1 pr-6">
                 {item.name}

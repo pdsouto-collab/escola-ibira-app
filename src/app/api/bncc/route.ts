@@ -22,7 +22,10 @@ export async function POST(request: Request) {
 
   const item: LibraryItem = await request.json();
   const created = await prisma.bncc.create({
-    data: item
+    data: {
+      ...item,
+      tags: Array.isArray(item.tags) ? item.tags : [],
+    }
   });
   return NextResponse.json(created);
 }
@@ -69,10 +72,13 @@ export async function PUT(request: Request) {
 
     const item: LibraryItem = await request.json();
     const idDelete = item.id;
-    const { id, ...data } = item; // Se item tiver id, pode dar erro porque você está tentando atualizar o id. Então remove ele
+    const { id, tags, ...rest } = item; // Se item tiver id, pode dar erro porque você está tentando atualizar o id. Então remove ele
     const updated = await prisma.bncc.update({
       where: { id: idDelete },
-      data: data
+      data: {
+        ...rest,
+        ...(Array.isArray(tags) ? { tags } : {}),
+      }
     })
     return NextResponse.json(updated);
 

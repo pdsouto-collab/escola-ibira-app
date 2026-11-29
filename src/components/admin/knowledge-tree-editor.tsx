@@ -268,8 +268,9 @@ export function KnowledgeTreeEditor({ treeType }: Props) {
             const descMatch = normalizeString(item.description).includes(query);
             const codeMatch = item.code ? normalizeString(item.code).includes(query) : false;
             const subGroupMatch = normalizeString(item.subGroup).includes(query);
+            const tagsMatch = item.tags ? item.tags.some(t => normalizeString(t).includes(query)) : false;
 
-            return nameMatch || descMatch || codeMatch || subGroupMatch;
+            return nameMatch || descMatch || codeMatch || subGroupMatch || tagsMatch;
         });
 
     // Helper to get flat list of nodes from a tree by level (for cross-linking)
@@ -624,10 +625,24 @@ export function KnowledgeTreeEditor({ treeType }: Props) {
                                                                 )}
                                                                 <div className="flex-1 min-w-0">
                                                                     <div className="flex items-center gap-2 flex-wrap mb-1">
+                                                                        {item.isBNCC ? (
+                                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 border border-blue-200 uppercase">BNCC</span>
+                                                                        ) : (
+                                                                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-green-100 text-green-700 border border-green-200 uppercase">Ibirá</span>
+                                                                        )}
                                                                         {item.code && <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{item.code}</span>}
                                                                         <span className="text-[11px] font-semibold text-slate-500">{item.subGroup}</span>
                                                                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">{item.grade === 'all' ? 'Geral' : item.grade}</span>
                                                                     </div>
+                                                                    {item.tags && item.tags.length > 0 && (
+                                                                        <div className="flex flex-wrap gap-1 mb-1">
+                                                                            {item.tags.map((tag, tagIdx) => (
+                                                                                <span key={`${item.id}-tree-tag-${tagIdx}`} className="bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-semibold px-1.5 py-0 rounded-full">
+                                                                                    {tag}
+                                                                                </span>
+                                                                            ))}
+                                                                        </div>
+                                                                    )}
                                                                     <p className="text-sm font-medium text-slate-800 leading-snug">{item.name}</p>
                                                                     {item.description && (
                                                                         <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">{item.description}</p>

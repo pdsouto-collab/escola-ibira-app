@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import { bnccDataSeed } from "../src/lib/seed/bncc-data-seed"
+import { ibiraSkillsDataSeed } from "../src/lib/seed/ibira-skills-data-seed"
 import { competenciasGeraisDataSeed } from "../src/lib/seed/competencias-gerais-data-seed"
 import { customCategoryExamplesDataSeed } from "../src/lib/seed/custom-category-examples-data-seed"
 import { usersDataSeed } from "@/lib/seed/users-data-seed"
@@ -112,6 +113,13 @@ export async function runSeed(): Promise<string[]> {
   log("Importando BNCC...")
   await prisma.bncc.createMany({
     data: bnccDataSeed as any,
+    skipDuplicates: true
+  })
+
+  // Habilidades Currículo Ibirá (1º ao 5º ano)
+  log("Importando Habilidades Currículo Ibirá...")
+  await prisma.bncc.createMany({
+    data: ibiraSkillsDataSeed as any,
     skipDuplicates: true
   })
 

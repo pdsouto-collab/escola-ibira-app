@@ -18,6 +18,7 @@ model Bncc {
   isBNCC      Boolean
   subGroup    String
   grade       String
+  tags        String[] @default([])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

@@ -926,7 +926,8 @@ function NewProjectWizardContent() {
                                                         i.name.toLowerCase().includes(searchTermBNCC.toLowerCase()) ||
                                                         (i.code && i.code.toLowerCase().includes(searchTermBNCC.toLowerCase())) ||
                                                         i.description.toLowerCase().includes(searchTermBNCC.toLowerCase()) ||
-                                                        subject.toLowerCase().includes(searchTermBNCC.toLowerCase())
+                                                        subject.toLowerCase().includes(searchTermBNCC.toLowerCase()) ||
+                                                        (i.tags && i.tags.some(t => t.toLowerCase().includes(searchTermBNCC.toLowerCase())))
                                                     ) &&
                                                     (!filterTrilhaBaseBNCC || selectedClassLibraryItemIds.has(i.id) || (i.code && selectedClassLibraryItemIds.has(i.code)))
                                                 ).sort((a, b) => a.name.localeCompare(b.name));
@@ -957,8 +958,8 @@ function NewProjectWizardContent() {
                                                                                             BNCC
                                                                                         </Badge>
                                                                                     ) : (
-                                                                                        <Badge variant="outline" className="text-[10px] font-bold h-5 px-1.5 bg-purple-50 text-purple-700 border-purple-200">
-                                                                                            Escola
+                                                                                        <Badge variant="outline" className="text-[10px] font-bold h-5 px-1.5 bg-green-100 text-green-700 border-green-200">
+                                                                                            Ibirá
                                                                                         </Badge>
                                                                                     )}
                                                                                     {isFromBaseTree && (
@@ -971,6 +972,15 @@ function NewProjectWizardContent() {
                                                                                     {isSelected && <Check className="w-3 h-3 text-white" />}
                                                                                 </div>
                                                                             </div>
+                                                                            {item.tags && item.tags.length > 0 && (
+                                                                                <div className="flex flex-wrap gap-1 mb-2">
+                                                                                    {item.tags.map((tag, tagIdx) => (
+                                                                                        <span key={`${item.id}-proj-tag-${tagIdx}`} className="bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-semibold px-1.5 py-0 rounded-full">
+                                                                                            {tag}
+                                                                                        </span>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
                                                                             {item.code && <p className="text-emerald-700 font-mono text-[10px] mb-1 font-bold">{item.code}</p>}
                                                                             <h4 className="font-bold text-slate-800 text-sm mb-1">
                                                                                 {item.name}

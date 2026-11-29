@@ -9,4 +9,5 @@ export interface LibraryItem {
     isBNCC: boolean;
     subGroup: string; // e.g. "Ciências", "Matemática", "Projetos Culturais"
     grade: Grade; // Target school stage
+    tags?: string[]; // Hashtags / tags de convergência
 }
